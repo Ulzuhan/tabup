@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 
 /**
- * Page title and link preview for a trip.
+ * Never in a search index: A trip belongs to its members and to nobody else.
+ * `robots.txt` disallows this prefix as well — two layers, because a crawler
+ * that indexes one of these publishes something private.
  *
- * Always the bare app name, never the trip's. Every trip belongs to an account now, so
- * naming one here would leak it: this runs before any session check, and a link pasted
- * into a group chat gets fetched by whatever generates the preview.
+ * It lives in a layout because the page itself is a client component, and those
+ * cannot export metadata.
  */
-export const metadata: Metadata = { title: "TabUp" };
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 export default function TripLayout({ children }: { children: React.ReactNode }) {
   return children;
