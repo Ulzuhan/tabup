@@ -27,6 +27,11 @@ platform=linux/$arch
   die "usage: rehearsal.sh PRIOR_REF PRIOR_SOURCE CANDIDATE_REF|LOCAL_IMAGE_ID CANDIDATE_SOURCE"
 prior_ref=$1 prior_source=$2 cand_ref=$3 cand_source=$4
 unset GH_TOKEN GITHUB_TOKEN
+# The fixture runs in a throwaway Node container that only shares the tested container's
+# loopback: since 0.8.0 the TabUp image is a Go binary with no node inside, and the previous
+# release is a Node image. Pinned by digest, like everything else this test trusts.
+HELPER=node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+docker pull --quiet --platform "$platform" "$HELPER" >/dev/null
 docker pull --quiet --platform "$platform" "$prior_ref" >/dev/null
 [[ $cand_ref == sha256:* ]] || docker pull --quiet --platform "$platform" "$cand_ref" >/dev/null
 label(){ docker image inspect "$1" --format "{{index .Config.Labels \"$2\"}}"; }
@@ -69,6 +74,16 @@ sys.exit(0 if db.execute("PRAGMA integrity_check").fetchone()[0] == "ok" else 1)
   sudo -n rm -rf -- "$root/check"
 }
 
+# Node in a container of its own, joined to the tested container's network namespace (which has
+# no network but its loopback), with the fixture read-only and its state directory.
+helper(){
+  docker run --rm --pull never --platform "$platform" --network "container:$cid" --read-only \
+    --user 10001:10001 --cap-drop all --security-opt no-new-privileges --memory 256m --pids-limit 64 \
+    --mount "type=bind,src=$root/fixture,dst=/fixture,readonly" \
+    --mount "type=bind,src=$root/state,dst=/fixture-state" \
+    "$HELPER" "$@"
+}
+
 stage(){
   local name=$1 image=$2 id=$3
   [[ -z "$cid" ]] || die "one-writer invariant"
@@ -78,8 +93,6 @@ stage(){
     --memory 1024m --cpus 1.5 --pids-limit 256 \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001,mode=0700 \
     --mount "type=bind,src=$root/data,dst=/data" \
-    --mount "type=bind,src=$root/state,dst=/fixture-state" \
-    --mount "type=bind,src=$root/fixture,dst=/fixture,readonly" \
     -e HOME=/nonexistent -e TABUP_REGISTRATION=open "$image")
   [[ $cid =~ ^[0-9a-f]{64}$ ]] || die "unexpected container ID"
   [[ $(docker inspect "$cid" --format '{{.Image}} {{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}}') == "$id none true" ]] ||
@@ -87,13 +100,14 @@ stage(){
   docker start "$cid" >/dev/null
   local ready=
   for _ in $(seq 1 60); do
-    if docker exec "$cid" node -e 'fetch("http://127.0.0.1:3457/login",{redirect:"manual",signal:AbortSignal.timeout(1000)}).then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))' >/dev/null 2>&1; then
+    if helper node -e 'fetch("http://127.0.0.1:3457/login",{redirect:"manual",signal:AbortSignal.timeout(1000)}).then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))' >/dev/null 2>&1; then
       ready=y; break
     fi
     sleep 1
   done
   [[ $ready == y ]] || { docker logs "$cid" 2>&1 | tail -n 40 >&2; die "not ready at $name"; }
-  timeout 120s docker exec "$cid" node /fixture/fixture.mjs "$name" || { docker logs "$cid" 2>&1 | tail -n 40 >&2; die "stage $name"; }
+  # The time limit runs inside the helper (busybox timeout): `helper` is a shell function.
+  helper timeout 120 node /fixture/fixture.mjs "$name" || { docker logs "$cid" 2>&1 | tail -n 40 >&2; die "stage $name"; }
   docker stop --time 30 "$cid" >/dev/null
   local stopped
   stopped=$(docker inspect "$cid" --format '{{.State.Running}} {{.State.OOMKilled}} {{.State.ExitCode}}')

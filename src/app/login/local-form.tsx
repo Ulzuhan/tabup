@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
+import { searchParam, useRouter } from "@/app/navigation";
+import Link from "@/components/link";
 import { ArrowLeft, Clock, Loader2 } from "lucide-react";
 import { Wordmark } from "@/components/wordmark";
 import { useServerError, useT } from "@/i18n/provider";
@@ -25,8 +25,9 @@ export function LocalLoginForm() {
   const router = useRouter();
   // The landing links here with ?new=1 for "create account", so the form opens on the
   // step the person actually chose instead of making them switch again.
-  const wantsNew = useSearchParams().get("new") === "1";
-  const [mode, setMode] = useState<"login" | "register">(wantsNew ? "register" : "login");
+  const [mode, setMode] = useState<"login" | "register">(() =>
+    searchParam("new") === "1" ? "register" : "login"
+  );
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");

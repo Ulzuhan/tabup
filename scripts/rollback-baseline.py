@@ -11,7 +11,8 @@ The pin may name a `main` build instead of a tag (`"ref": "refs/heads/main"`). T
 case: the first release with an arm64 image. No earlier TabUp release has one, and what the host
 runs is the signed `main` build `sha-29f7268`, so that is what the first release must return to.
 
-`policy` decides the CD lane from `release/deploy.json`: any change under `src/db/` since the
+`policy` decides the CD lane from `release/deploy.json`: any change under `internal/db/` (or the
+Node server's `src/db/`) since the
 previous release (the schema and the migrations that run at boot, including DROP COLUMN and
 one-off repairs) can never be automatic.
 """
@@ -32,7 +33,9 @@ MAJOR = "0"
 WORKFLOW = ".github/workflows/docker.yml"
 MAIN = "refs/heads/main"
 # Everything that shapes the SQLite file: the schema and the migrations run at every boot.
-PERSISTENCE = ("src/db/",)
+# internal/db/ since the Go server (0.8.0); src/db/ is kept so the first Go release, and the
+# one that removes the Node code, are compared against what the Node releases had.
+PERSISTENCE = ("internal/db/", "src/db/")
 
 
 class Refused(RuntimeError):

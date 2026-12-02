@@ -1,12 +1,29 @@
-.git
-.next
-node_modules
+# Never credentials, data or development databases.
+.env
+.env.*
+*.pem
 data
+.splittrip-data
 *.db
 *.db-wal
 *.db-shm
 *.db-journal
-.env
-.env.local
+
+# Dependencies and the interface are built inside the image. internal/web/dist above
+# all: what the binary embeds must come from the image's own Vite build, never from
+# whatever a local build left on this machine.
+node_modules
+internal/web/dist
+build
+/tabup
+.next
+out
+*.tsbuildinfo
+
+# Repository-only material and test output.
+.git
+.github
+docs
+coverage
 npm-debug.log*
-docs/screenshots
+*.log

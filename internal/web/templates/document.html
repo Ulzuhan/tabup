@@ -1,0 +1,78 @@
+{{/*
+  The HTML document of every page, and the parts of it Go writes by itself.
+
+  React mounts on #app and draws the same frame over what is here. What Go writes is
+  what a page has to be WITHOUT JavaScript: the landing and the invitation in full, the
+  not-found page, and for the pages that are pure application the header, the footer
+  and the landmarks (<main>, <h1>) around an empty space React fills in.
+
+  Each page's markup mirrors the component that replaces it (named next to each block);
+  the class lists of the UI kit are in ui.html and the icons in icons.html.
+*/}}
+{{define "document"}}<!DOCTYPE html>
+<html lang="{{.Lang}}"{{if .Theme}} data-theme="{{.Theme}}"{{end}} class="h-full antialiased{{if eq .Theme "light"}} kc-light{{end}}"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+{{range .Assets.Fonts}}<link rel="preload" href="{{.}}" as="font" type="font/woff2" crossorigin="">
+{{end}}{{range .Assets.Styles}}<link rel="stylesheet" href="{{.}}">
+{{end}}{{if .Assets.Script}}<script type="module" src="{{.Assets.Script}}" nonce="{{.Nonce}}"></script>
+{{end}}{{range .Preload}}<link rel="modulepreload" href="{{.}}" nonce="{{$.Nonce}}">
+{{end}}<meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141520" media="(prefers-color-scheme: dark)">
+<title>{{.Title}}</title>
+<meta name="description" content="{{.Description}}">
+<link rel="manifest" href="/manifest.webmanifest">
+{{if .Robots}}<meta name="robots" content="{{.Robots}}">
+{{end}}{{if .Origin}}<link rel="canonical" href="{{.Origin}}">
+{{end}}<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TabUp">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta property="og:title" content="{{.SiteTitle}}">
+<meta property="og:description" content="{{.Description}}">
+{{if .Origin}}<meta property="og:url" content="{{.Origin}}">
+{{end}}<meta property="og:site_name" content="TabUp">
+<meta property="og:locale" content="en_US">
+{{if .Origin}}<meta property="og:image" content="{{.Origin}}/og.jpg">
+<meta property="og:image:width" content="760">
+<meta property="og:image:height" content="475">
+<meta property="og:image:alt" content="{{.ImageAlt}}">
+{{end}}<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{.SiteTitle}}">
+<meta name="twitter:description" content="{{.Description}}">
+{{if .Origin}}<meta name="twitter:image" content="{{.Origin}}/og.jpg">
+<meta name="twitter:image:alt" content="{{.ImageAlt}}">
+<meta name="twitter:image:width" content="760">
+<meta name="twitter:image:height" content="475">
+{{end}}<link rel="icon" href="/favicon.ico" sizes="256x256" type="image/x-icon">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-icon.png">
+</head>
+<body class="brand-glow flex min-h-full flex-col bg-background text-foreground">
+<div id="app" style="display:contents" data-page="{{.Page}}" data-session="{{.SessionJSON}}"{{if .AccountURL}} data-account-url="{{.AccountURL}}"{{end}}{{if .SessionURL}} data-session-url="{{.SessionURL}}"{{end}}{{if .EnrollURL}} data-enroll-url="{{.EnrollURL}}"{{end}}{{if .Provider}} data-provider="on"{{end}}{{if .FooterLinks}} data-footer-links="on"{{end}}{{if .TripID}} data-trip-id="{{.TripID}}"{{end}}{{if .Token}} data-token="{{.Token}}"{{end}}{{if .InviteJSON}} data-invite="{{.InviteJSON}}"{{end}}>
+{{template "header" .}}{{if eq .Body "landing"}}{{template "landing" .}}{{else if eq .Body "join"}}{{template "join" .}}{{else if eq .Body "notfound"}}{{template "notfound" .}}{{else}}{{template "placeholder" .}}{{end}}{{template "footer" .}}
+</div>
+</body>
+</html>
+{{end}}
+
+{{/* components/kaicorp-header.tsx, with components/account-menu.tsx inside. */}}
+{{define "header"}}<header class="sticky top-0 z-40 border-b backdrop-blur" style="border-color:var(--kc-line);background:color-mix(in oklab, var(--kc-bg) 78%, transparent)"><div class="mx-auto flex h-[60px] w-full max-w-[74rem] items-center gap-3 px-4 sm:px-6">{{if .FooterLinks}}{{template "switcher" .}}{{end}}<a class="flex min-w-0 items-center gap-2.5 transition-opacity hover:opacity-80" title="TabUp" href="/"><img src="/kaicorp-mark.png" alt="" width="26" height="26" class="block size-[26px] shrink-0"><span class="truncate text-[16px] font-semibold tracking-tight" style="color:var(--kc-text-1);font-family:var(--kc-font-display)">TabUp</span></a><div class="ml-auto flex shrink-0 items-center gap-2">{{with .User}}<div class="relative"><button type="button" aria-haspopup="menu" aria-expanded="false" class="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 transition-colors" style="color:var(--kc-text-2)"><span aria-hidden="true" class="grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold" style="background:var(--kc-accent-soft);color:var(--kc-accent)">{{.Avatar}}</span><span class="hidden max-w-28 truncate text-sm sm:inline">{{.Shown}}</span><span class="sr-only">{{t $.M "settings.title"}}</span></button></div>{{else}}<div class="flex items-center gap-1"><button type="button" tabindex="0" data-slot="dropdown-menu-trigger" aria-label="{{t .M "language"}}" aria-haspopup="menu" aria-expanded="false" class="{{template "btn-icon-ghost"}}">{{template "icon-globe" "size-4"}}</button><a type="button" tabindex="0" data-slot="button" class="{{template "btn-sm-ghost"}}" href="/login">{{template "icon-user" "size-4"}}{{t .M "auth.signIn"}}</a></div>{{end}}</div></div></header>{{end}}
+
+{{/* components/kaicorp-app-switcher.tsx: a popover, so it opens without JavaScript. */}}
+{{define "switcher"}}<button type="button" class="kc-switcher-btn" popovertarget="kc-app-switcher" popovertargetaction="toggle" aria-controls="kc-app-switcher" aria-expanded="false" aria-label="KaiCorp Labs apps" title="KaiCorp Labs apps"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="4" height="4" rx="1"></rect><rect x="10" y="4" width="4" height="4" rx="1"></rect><rect x="16" y="4" width="4" height="4" rx="1"></rect><rect x="4" y="10" width="4" height="4" rx="1"></rect><rect x="10" y="10" width="4" height="4" rx="1"></rect><rect x="16" y="10" width="4" height="4" rx="1"></rect><rect x="4" y="16" width="4" height="4" rx="1"></rect><rect x="10" y="16" width="4" height="4" rx="1"></rect><rect x="16" y="16" width="4" height="4" rx="1"></rect></svg></button><nav id="kc-app-switcher" popover="auto" class="kc-switcher-panel" aria-label="KaiCorp Labs apps"><p class="kc-switcher-title">KaiCorp Labs</p><ul class="kc-switcher-list">{{range .Switcher}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}} class="kc-switcher-link"><span class="kc-switcher-meta"><span>{{.Name}}</span><span class="kc-switcher-desc">{{.Desc}}</span></span>{{if .Current}}<span class="kc-switcher-badge">Current</span>{{end}}</a></li>{{end}}</ul><hr class="kc-switcher-sep"><div class="kc-switcher-foot"><a href="https://account.kaicorplabs.com/" class="kc-switcher-link">Your account</a><a href="https://kaicorplabs.com/" class="kc-switcher-link">kaicorplabs.com</a></div></nav>{{end}}
+
+{{/* components/kaicorp-footer.tsx */}}
+{{define "footer"}}<footer class="mt-auto border-t px-4 py-5 sm:px-6" style="border-color:var(--kc-line);background:var(--kc-bg);font-family:var(--kc-font-sans)"><div class="mx-auto flex w-full max-w-[74rem] flex-col items-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left"><a class="flex items-center gap-2 text-xs transition-opacity hover:opacity-80" style="color:var(--kc-text-2)" href="https://kaicorplabs.com"><img src="/kaicorp-mark.png" alt="" width="18" height="18" class="block size-[18px]"><span>Built by <span style="color:var(--kc-text-1);font-weight:500">KaiCorp Labs</span></span></a>{{if .FooterLinks}}<nav aria-label="KaiCorp Labs services" class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">{{range .Switcher}}{{if .Current}}<span aria-current="page" class="kc-footer-current">{{.Name}}</span>{{else}}<a href="{{.URL}}" class="transition-colors hover:opacity-100" style="color:var(--kc-text-2)">{{.Name}}</a>{{end}}{{end}}<span class="kc-footer-sep" aria-hidden="true">·</span><a href="https://account.kaicorplabs.com/" class="transition-colors hover:opacity-100" style="color:var(--kc-text-2)">Account</a><a href="https://kaicorplabs.com/privacy/" class="transition-colors hover:opacity-100" style="color:var(--kc-text-2)">Privacy</a></nav>{{end}}</div></footer>{{end}}
+
+{{/*
+  The pages that are pure application (src/app/routes.tsx draws them): only the
+  landmark and the heading here, so the document says what it is before React loads.
+*/}}
+{{define "placeholder"}}<main class="flex flex-1 flex-col"><h1 class="sr-only">{{.Heading}}</h1></main>{{end}}
+
+{{/* src/app/not-found.tsx */}}
+{{define "notfound"}}<div class="flex flex-1 items-center justify-center px-4 py-16"><div class="text-center"><div class="mx-auto mb-5 flex size-14 items-center justify-center rounded-2xl bg-secondary">{{template "icon-compass" "size-7 text-muted-foreground"}}</div><p class="text-sm font-medium tracking-wider text-muted-foreground uppercase">404</p><h1 class="mt-1 text-xl font-semibold tracking-tight">{{t .M "notFound.title"}}</h1><p class="mx-auto mt-2 max-w-xs text-sm text-muted-foreground">{{t .M "notFound.hint"}}</p><a type="button" tabindex="0" data-slot="button" class="{{template "btn-primary-home"}}" href="/">{{t .M "notFound.home"}}</a></div></div>{{end}}
+
+{{/* components/wordmark.tsx */}}
+{{define "wordmark"}}<span>Tab<span class="text-primary">Up</span></span>{{end}}

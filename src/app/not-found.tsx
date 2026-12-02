@@ -1,19 +1,17 @@
-import Link from "next/link";
 import { Compass } from "lucide-react";
-import { resolveLocale } from "@/i18n/server";
+import Link from "@/components/link";
+import { useLocale } from "@/i18n/provider";
 import { MESSAGES } from "@/i18n/messages";
 import { Button } from "@/components/ui/button";
 
 /**
  * The page for a URL that does not exist.
  *
- * Server-rendered and translated without the client provider, because not-found also
- * covers routes that never reach the app's layout state — reaching for a hook here
- * would break exactly when this page matters most.
+ * Go answers it with a real 404 and this same markup already in the HTML; React draws it
+ * again over that once it loads, so the header gets its menu back.
  */
-export default async function NotFound() {
-  const locale = await resolveLocale();
-  const t = MESSAGES[locale];
+export function NotFound() {
+  const t = MESSAGES[useLocale()];
 
   return (
     <div className="flex flex-1 items-center justify-center px-4 py-16">

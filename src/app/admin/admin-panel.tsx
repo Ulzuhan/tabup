@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { toast } from "sonner";
 import { AlertTriangle, ArrowLeft, Check, KeyRound, Link2, Loader2, ShieldCheck, UserCheck, X } from "lucide-react";
 import { useServerError, useT, useIntlLocale } from "@/i18n/provider";

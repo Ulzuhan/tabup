@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-02 — 0.8.0: the server is Go, the UI is React built with Vite
+
+- The Node/Next.js server is replaced by a single Go binary that serves the
+  same API, the same pages and the same SQLite file. The React UI is unchanged
+  and is now built with Vite and embedded in the binary. Next.js is gone, and
+  with it the Zod copy in its runtime that blocked 0.7.8 (GHSA-mrhx-c7xc-m3w5).
+- Same data, both ways: the boot migrations are the same SQL in the same order,
+  and the release is tested previous (the Node build that runs today) → Go →
+  previous over one SQLite file, on amd64 and arm64, before it is published.
+- All 13 HTTP suites pass against the Go server without changing an assertion.
+  The few intended differences are listed in `docs/GO-PORT.md`; the visible
+  ones: receipts in AVIF or SVG are refused, the no-JS join form posts instead
+  of putting the password in the URL, and the print view is drawn in the
+  browser.
+- A manual release (`release/deploy.json`): the KaiCorp host cuts it over under
+  supervision.
+
 ## 2026-12-02 — 0.7.8: the first release with an arm64 image
 
 - Names what has been running since 0.7.7 from the `main` build `sha-29f7268`:

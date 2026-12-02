@@ -26,7 +26,9 @@
  * and a phone gets handed around.
  */
 
-const VERSION = "tabup-v4";
+// v5: the build moved from Next (/_next/static/) to Vite (/assets/). A new version is
+// what makes `activate` drop the old caches, which only held paths that no longer exist.
+const VERSION = "tabup-v5";
 const SHELL = `${VERSION}-shell`;
 const DATA = `${VERSION}-data`;
 
@@ -74,7 +76,7 @@ const isApiRead = (url) => url.pathname.startsWith("/api/") && !url.pathname.sta
 
 /** Build output is content-hashed, so it can be cached hard. */
 const isStatic = (url) =>
-  url.pathname.startsWith("/_next/static/") ||
+  url.pathname.startsWith("/assets/") ||
   url.pathname.endsWith(".png") ||
   url.pathname.endsWith(".svg") ||
   url.pathname.endsWith(".ico");
