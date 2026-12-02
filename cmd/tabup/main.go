@@ -2,8 +2,11 @@
 // binary, replacing the Next.js (Node) server. Node stays to build the
 // interface and run the test suites, not to serve.
 //
-//	tabup          serve (HOSTNAME:PORT, default 0.0.0.0:3457)
-//	tabup health   ask the local server's /healthz; exit 0 only on 200
+//	tabup                                    serve (HOSTNAME:PORT, default 0.0.0.0:3457)
+//	tabup health                             ask the local server's /healthz; exit 0 only on 200
+//	tabup backup-db [destination-directory]  verified, compressed snapshot (internal/operator)
+//	tabup reset-password --list | <email> [new-password]
+//	                                         set an account's password from this machine
 package main
 
 import (
@@ -25,6 +28,7 @@ import (
 	"github.com/Ulzuhan/tabup/internal/errlog"
 	"github.com/Ulzuhan/tabup/internal/httpapi"
 	"github.com/Ulzuhan/tabup/internal/jsstr"
+	"github.com/Ulzuhan/tabup/internal/operator"
 )
 
 func main() {
@@ -37,8 +41,20 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "backup-db":
+			if err := backupDB(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
+		case "reset-password":
+			if err := resetPassword(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		default:
-			fmt.Fprintln(os.Stderr, "usage: tabup [health]")
+			fmt.Fprintln(os.Stderr, "usage: tabup [health | backup-db [destination-directory] | reset-password [--list | <email> [new-password]]]")
 			os.Exit(2)
 		}
 	}
@@ -247,4 +263,26 @@ func health() error {
 		return fmt.Errorf("healthz: %d", res.StatusCode)
 	}
 	return nil
+}
+
+// backupDB is `tabup backup-db`, which replaced scripts/backup-db.mjs.
+func backupDB(args []string) error {
+	operator.PrivateFiles()
+	backup, err := operator.BackupFromEnv(args, os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	backup.Out, backup.Err = os.Stdout, os.Stderr
+	return backup.Run(context.Background())
+}
+
+// resetPassword is `tabup reset-password`, which replaced
+// scripts/reset-password.mjs.
+func resetPassword(args []string) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	reset := operator.ResetPassword{DBPath: cfg.DBPath, Out: os.Stdout}
+	return reset.Run(context.Background(), args)
 }

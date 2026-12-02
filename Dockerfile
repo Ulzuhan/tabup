@@ -5,8 +5,8 @@ WORKDIR /app
 COPY package*.json ./
 # Vite, Tailwind and TypeScript are dev dependencies, so the full install. Without
 # scripts: the native packages the build uses (rolldown, Tailwind's oxide) arrive as
-# prebuilt optional dependencies, and the ones that would compile something
-# (better-sqlite3, for the operator scripts) are not needed to build the interface.
+# prebuilt optional dependencies, and nothing else here needs an install script to
+# build the interface.
 RUN npm ci --ignore-scripts
 # PostCSS (Tailwind) runs inside `vite build` from postcss.config.mjs: a build without
 # it still "succeeds" and ships an unstyled page, so it is copied explicitly.
