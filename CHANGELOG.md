@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-02 — 0.7.8: the first release with an arm64 image
+
+- Names what has been running since 0.7.7 from the `main` build `sha-29f7268`:
+  single sign-on with KaiCorp accounts, JSON/HTML error pages, the shared
+  KaiCorp chrome and editorial brand, English by default, and native
+  amd64 + arm64 images. 0.7.7 was only published for amd64.
+- Adds what came after it: minor dependency updates with a matching lockfile,
+  vulnerable versions blocked and the index verified before publishing, the
+  Debian layer refreshed on every publication, `/healthz`, and the return test
+  against the previous release described below.
+- No change to the database schema or its boot migrations since 0.7.7.
+
 ## 2026-12-02 — Every release is tested against the one it replaces
 
 - `/healthz` answers 200 only when the database does. The container
