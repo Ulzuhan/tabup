@@ -3,6 +3,7 @@ import copy
 import importlib.util
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -75,11 +76,21 @@ class ResolveTests(unittest.TestCase):
         return [{"name": name, "commit": {"sha": sha}} for name, sha in pairs]
 
     def resolve_with(self, version, head, tags, runs):
+        def github(*args):
+            # Like the API: the tag listing, or the successful runs of one tag (`branch=`).
+            url = args[-1]
+            if "/tags?" in url:
+                return tags
+            branch = re.search(r"[?&]branch=([^&]+)", url)[1]
+            return {"workflow_runs": [r for r in runs if r["head_branch"] == branch]}
         with patch.object(baseline, "current_version", return_value=version), \
                 patch.object(baseline, "head", return_value=head), \
                 patch.object(baseline, "registry_digest", return_value="sha256:" + "d" * 64), \
-                patch.object(baseline, "command", side_effect=[tags, {"workflow_runs": runs}]) as command:
+                patch.object(baseline, "command", side_effect=github) as command:
             return baseline.resolve(), command
+
+    def queried(self, command):
+        return [re.search(r"[?&]branch=([^&]+)", c.args[-1])[1] for c in command.call_args_list if "branch=" in c.args[-1]]
 
     def published(self, tag, sha, run_id=7, attempt=1):
         return {"id": run_id, "run_attempt": attempt, "head_sha": sha, "path": ".github/workflows/docker.yml",
@@ -120,6 +131,31 @@ class ResolveTests(unittest.TestCase):
         with self.assertRaises(baseline.Refused):
             self.resolve_with("0.7.4", "e" * 40, self.tags(("v0.7.3", "c" * 40)), [self.published("v0.7.3", "0" * 40)])
 
+    def test_a_tag_that_never_published_is_skipped(self):
+        # v0.7.8: tagged, but the Zod check refused the build, so the host went from 0.7.7 to 0.8.0.
+        tags = self.tags(("v0.8.0", "c" * 40), ("v0.7.8", "b" * 40), ("v0.7.7", "a" * 40))
+        runs = [self.published("v0.8.0", "c" * 40, 8), self.published("v0.7.7", "a" * 40, 4)]
+        data, command = self.resolve_with("0.8.1", "f" * 40, tags, runs)
+        self.assertEqual((data["version"], data["source"], data["run"]), ("0.8.0", "c" * 40, 8))
+        self.assertEqual(self.queried(command), ["v0.8.0"])
+        # Rebuilding 0.8.0 itself (its own commit) walks past the dead tag to 0.7.7.
+        data, command = self.resolve_with("0.8.0", "c" * 40, tags, runs)
+        self.assertEqual((data["version"], data["source"], data["run"]), ("0.7.7", "a" * 40, 4))
+        self.assertEqual(self.queried(command), ["v0.7.8", "v0.7.7"])
+        self.assertTrue(all("status=success" in c.args[-1] for c in command.call_args_list if "branch=" in c.args[-1]))
+
+    def test_a_run_of_another_commit_does_not_publish_the_tag(self):
+        tags = self.tags(("v0.8.0", "c" * 40), ("v0.7.8", "b" * 40))
+        runs = [self.published("v0.8.0", "0" * 40, 8), self.published("v0.7.8", "b" * 40, 4)]
+        data, _ = self.resolve_with("0.8.1", "f" * 40, tags, runs)
+        self.assertEqual(data["version"], "0.7.8")
+
+    def test_without_any_published_release_nothing_is_built(self):
+        tags = self.tags(("v0.8.0", "c" * 40), ("v0.7.8", "b" * 40))
+        with self.assertRaises(baseline.Refused) as refused:
+            self.resolve_with("0.8.1", "f" * 40, tags, [])
+        self.assertIn("published", str(refused.exception))
+
     def test_reviewed_pin_overrides_the_resolution(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "rollback.json"
@@ -149,9 +185,9 @@ class PolicyTests(unittest.TestCase):
 
     def test_changed_schema_or_migrations_cannot_be_automatic(self):
         with self.assertRaises(baseline.Refused) as caught:
-            self.policy('{"deploy": "auto"}', changed=["src/db/index.ts"])
-        self.assertIn("src/db/index.ts", str(caught.exception))
-        self.assertEqual(self.policy('{"deploy": "manual", "reason": "drops a column"}', changed=["src/db/index.ts"]),
+            self.policy('{"deploy": "auto"}', changed=["internal/db/migrate.go"])
+        self.assertIn("internal/db/migrate.go", str(caught.exception))
+        self.assertEqual(self.policy('{"deploy": "manual", "reason": "drops a column"}', changed=["internal/db/migrate.go"]),
                          "manual")
 
     def test_malformed_policy_is_refused(self):
@@ -174,10 +210,12 @@ class PersistenceDiffTests(unittest.TestCase):
 
     def test_present_source_is_compared_only_on_persistence_paths(self):
         fake, calls = self.run_git([subprocess.CompletedProcess([], 0, b"", b""),
-                                    subprocess.CompletedProcess([], 0, "src/db/index.ts\n", "")])
+                                    subprocess.CompletedProcess([], 0, "internal/db/schema.sql\n", "")])
         with patch.object(baseline.subprocess, "run", side_effect=fake):
-            self.assertEqual(baseline.changed_persistence("c" * 40), ["src/db/index.ts"])
-        self.assertEqual(calls[-1][-4:], ["HEAD", "--", "internal/db/", "src/db/"])
+            self.assertEqual(baseline.changed_persistence("c" * 40), ["internal/db/schema.sql"])
+        # Only the Go server's schema and migrations: the Node src/db/ is gone, and listing it would
+        # make every release that removed or touched it look like a schema change.
+        self.assertEqual(calls[-1][-3:], ["HEAD", "--", "internal/db/"])
         self.assertNotIn("fetch", [arg for call in calls for arg in call])
 
     def test_missing_source_is_fetched_and_failures_are_closed(self):
@@ -197,7 +235,7 @@ class PersistenceDiffTests(unittest.TestCase):
 
 
 class MainPinTests(unittest.TestCase):
-    """The first arm64 release returns to the signed main build the host runs, and nothing else."""
+    """A pinned main build (0.7.8 and 0.8.0 returned to sha-29f7268) is that main build and nothing else."""
 
     def setUp(self):
         self.data = {"version": "0.7.7", "ref": "refs/heads/main", "digest": "sha256:" + "e" * 64,
@@ -237,9 +275,10 @@ class MainPinTests(unittest.TestCase):
         data = {k: v for k, v in self.data.items() if k != "ref"}
         self.assertEqual(baseline.ref_of(data), "refs/tags/v0.7.7")
 
-    def test_repository_pin_is_the_running_main_build(self):
-        pinned = baseline.baseline()
-        self.assertEqual(pinned["ref"], "refs/heads/main")
-        self.assertEqual(pinned["digest"],
-                         "sha256:eaba84e0c762db22601ed8904cf1a9772d405450aa71635ee5b8d247da3a9fcd")
-        self.assertEqual(pinned["source"], "29f72683533d35e3ff9599b950e60b7fedb055e2")
+    def test_the_repository_pins_nothing(self):
+        # The sha-29f7268 pin was for 0.7.8 and 0.8.0 only; from 0.8.1 the previous release resolves.
+        self.assertFalse(baseline.CONFIG.exists())
+        resolved = {"version": "0.8.0"}
+        with patch.object(baseline, "resolve", return_value=resolved) as resolve:
+            self.assertIs(baseline.baseline(), resolved)
+        resolve.assert_called_once_with()

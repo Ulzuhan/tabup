@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026-12-02 — 0.8.1: the Node server leaves the repository
+
+- No change for anybody using TabUp, and none to the data: the image serves
+  the same interface (the Vite build is byte for byte the same) and nothing
+  under `internal/db/` changed, so this is an automatic release again.
+- Removed the Node server that 0.8.0 replaced and that nothing built any more:
+  `src/db/`, the server half of `src/lib/`, `src/i18n/server.ts`, and the
+  scripts that only made sense for it (`prepare-standalone.mjs`, and the check
+  of the Zod copy inside Next's runtime with its test). The Go comments that
+  name a TypeScript file name the one they were ported from, at `v0.8.0`.
+- Removed `scripts/migrate-json.mjs`, the importer from the one-JSON-file-per-
+  trip storage of the first version: every instance moved to SQLite long ago.
+- The operator scripts are subcommands of the binary, so they also work inside
+  the image, where there is no node: `tabup backup-db [dir]` (SQLite's backup
+  API, integrity check before rotating, private files, the receipt photos
+  alongside, optional rsync) and `tabup reset-password --list | <email>
+  [password]` (the server's own password hash, sessions signed out in the
+  same transaction, the same refusals). They replace `scripts/backup-db.mjs`
+  and `scripts/reset-password.mjs`, and `better-sqlite3` leaves the
+  dependencies. Two deliberate differences: the photo archive comes from
+  `TABUP_DATA_DIR/receipts`, where the server keeps photos, instead of the
+  folder next to the database (the same folder in the image and the systemd
+  unit), and a password is now hashed at the server's current cost (scrypt
+  N=32768, p=3) instead of the older one the script still used.
+- The email-linking checks (`npm run test:enlace`, which imported the deleted
+  TypeScript) are Go tests of the same four cases in `internal/auth`.
+- The previous release is the highest tag whose own publication succeeded: a
+  tag that never published, like `v0.7.8`, is skipped instead of failing the
+  build. `release/rollback.json`, which pinned the `main` build `sha-29f7268`
+  for 0.7.8 and 0.8.0, is gone; 0.8.1 returns to 0.8.0. Only `internal/db/`
+  decides the deployment lane now that `src/db/` does not exist.
+- `deploy/tabup.service` runs the Go binary (`/usr/local/bin/tabup`) instead
+  of `node server.js`, and README and DEPLOYMENT describe the Go server and the
+  Vite interface.
+
 ## 2026-12-02 — 0.8.0: the server is Go, the UI is React built with Vite
 
 - The Node/Next.js server is replaced by a single Go binary that serves the

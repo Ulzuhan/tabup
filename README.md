@@ -28,23 +28,28 @@ member can be a bare name, and it can be tied to an account later.
 
 ## Running it
 
-```bash
-npm install
-npm run dev            # http://localhost:3000
-```
-
-Production:
+One Go binary serves the API, the pages and the interface; the interface is React, compiled
+by Vite and embedded in the binary. Node builds the interface and runs the HTTP suites, and
+serves nothing.
 
 ```bash
-npm run build
-npm run start
+npm ci
+npm run build          # the interface, with Vite, into internal/web/dist
+npm run build:go       # go build -trimpath -o build/tabup ./cmd/tabup, which embeds it
+npm run start          # ./build/tabup — http://localhost:3457
 ```
+
+Change something in `src/` and both builds run again: the binary carries the interface it was
+built with. Without a Vite build the binary still serves the API and plain pages, which is all
+the HTTP suites need. The container image does both builds itself (`docker compose up -d
+--build`; see [DEPLOYMENT.md](DEPLOYMENT.md)).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `TABUP_DB` | `data/tabup.db` | SQLite database file |
-| `TABUP_DATA_DIR` | `data/` | Where the exchange-rate cache is kept |
-| `PORT` | `3000` | Port to listen on |
+| `TABUP_DATA_DIR` | `data/` | Where the exchange-rate cache and the receipt photos (`receipts/`) are kept |
+| `HOSTNAME` | `0.0.0.0` | Address to listen on |
+| `PORT` | `3457` | Port to listen on |
 | `TABUP_REGISTRATION` | `closed` | `closed`, `approval` or `open`; see [Registration](#registration) |
 | `TABUP_ALLOW_REGISTRATION` | unset | Old flag, still honoured as `open` so upgrades do not change behaviour |
 | `TABUP_OLLAMA_URL` | `http://127.0.0.1:11434` | Where the receipt-reading model lives |
@@ -53,7 +58,7 @@ npm run start
 | `TABUP_RATE_TIMEOUT` | `5000` | Milliseconds before giving up on the exchange-rate table. Every expense in a foreign currency goes through it, so a third party that hangs would otherwise hang whoever is writing down what they just paid |
 | `TABUP_OIDC_TIMEOUT` | `10000` | Milliseconds before giving up on the identity provider. This is on the sign-in path: without a timeout, a provider that accepts the connection and then goes quiet holds a request handler open for good, and enough of those eat the server's handlers |
 | `TABUP_FREE_TRIP_LIMIT` | unset | Caps how many trips an account may own; no cap by default |
-| `TABUP_BACKUP_DIR` | `~/backups/tabup` | Where `backup-db.mjs` writes snapshots |
+| `TABUP_BACKUP_DIR` | `~/backups/tabup` | Where `tabup backup-db` writes snapshots |
 | `TABUP_BACKUP_KEEP` | `14` | Snapshots to keep |
 | `TABUP_BACKUP_REMOTE` | unset | rsync target for offsite copies |
 | `TABUP_PUSH_SUBJECT` | `mailto:tabup@localhost` | Contact a push service can complain to; part of VAPID |
@@ -503,12 +508,14 @@ Every write is a transaction. It either lands completely or not at all.
 No test framework. Most run against a live server:
 
 All of them at once, each against its own server and its own empty database — which is
-what CI runs on every push (eleven of them):
+what CI runs on every push (eleven of them), against the Go binary:
 
 ```bash
-npm run build
+npm run build && npm run build:go
 ./scripts/run-suites.sh          # or: ./scripts/run-suites.sh money races
 ```
+
+The server's own unit tests are Go's: `go vet ./... && go test -race ./...`.
 
 One at a time, against a server you are already running:
 
@@ -555,7 +562,7 @@ identity provider configured — and the others cannot have one, since they crea
 accounts they test with:
 
 ```bash
-npm run build
+npm run build && npm run build:go
 npm run test:identity   # 40 — what changes when the accounts are somebody else's
 ```
 
@@ -706,7 +713,8 @@ The three states, which `/api/auth/me` reports so the screen can say which one i
 | a `-cloud` model | Attaches and reads | **warns that the photo leaves the machine**, next to the button |
 
 That last warning exists because it used to live only in this README and in a comment in
-`lib/receipts.ts` — the two places nobody reads while photographing a receipt on a table.
+the server's receipt code — the two places nobody reads while photographing a receipt on a
+table.
 
 A
 397-billion-parameter model at BF16 is some 800 GB of weights; it does not run on a mini
@@ -715,7 +723,7 @@ table on modest hardware, but it is a fact about somebody's receipt and belongs 
 rather than in an inference from a model name. Point `TABUP_OCR_MODEL` at a local vision
 model to keep photos here, at the cost of speed.
 
-Photos are re-encoded with sharp on upload. That is not about file size — a phone photo
+Photos are re-encoded on upload (`internal/receipts`, pure Go). That is not about file size — a phone photo
 carries EXIF, and EXIF carries **GPS coordinates**, so storing the original would mean
 every receipt quietly records where its owner was standing, and a shared trip would hand
 that to everyone with the link. Re-encoding drops it.
@@ -813,20 +821,33 @@ language, and there is a `prefers-reduced-motion` block.
 
 ## Operations
 
+Subcommands of the same binary, run on the machine (or in the container) that holds the
+database. They read `TABUP_DB` and `TABUP_DATA_DIR` exactly as the server does.
+
 ```bash
-node scripts/backup-db.mjs                        # snapshot the database
-node scripts/reset-password.mjs --list            # which accounts exist
-node scripts/reset-password.mjs ana@example.com   # set a new password, print it
+tabup backup-db [destination-directory]     # snapshot the database and the photos
+tabup reset-password --list                 # which accounts exist
+tabup reset-password ana@example.com        # set a new password, print it once
+tabup reset-password ana@example.com "…"    # set this one; it is never printed
 ```
 
 **Backups** use SQLite's backup API rather than copying the file. In WAL mode the `.db`
 file alone is not the current state — recent commits live in `-wal` until a checkpoint —
 so `cp` under a running server yields a snapshot missing writes, or a corrupt one if a
 checkpoint lands mid-copy. Each snapshot is integrity checked *before* older ones are
-rotated out, so a bad backup can never destroy the good ones.
+rotated out, so a bad backup can never destroy the good ones. The snapshot is gzipped as
+`tabup-<time>.db.gz`, the photos go beside it as `receipts-<time>.tar.gz`, everything is
+readable by its owner only, and the newest `TABUP_BACKUP_KEEP` (14) of each are kept. With
+`TABUP_BACKUP_REMOTE` set, the snapshot is also handed to `rsync`; a failed photo archive or
+offsite copy is reported without losing the snapshot already taken.
 
 Restore by stopping the server, gunzipping a snapshot over the database file, and
 starting it again.
+
+**A new password** is set together with signing that account out everywhere, in one
+transaction, and the stored hash is checked with the server's own verification before it
+says "Verified." A generated password avoids characters that are misread aloud (no l/1/I,
+no O/0), because somebody types it from another device.
 
 **The admin panel holds three things** — who is waiting to be let in, who is already in,
 and what has failed on the server while nobody was watching — and **with an identity
@@ -838,8 +859,8 @@ Splitwise either. The only authority this model recognises over other people is 
 owner over their own group, and that is not an account role — it goes per group.
 
 So `isAdmin` is false whenever a provider is configured, and that one line closes the
-page, its menu entry and both `/api/admin` routes at once. `scripts/reset-password.mjs`
-stops meaning anything too, since local sign-in answers 404.
+page, its menu entry and both `/api/admin` routes at once. `tabup reset-password` stops
+meaning anything too, since local sign-in answers 404, and says so for those accounts.
 
 Nothing is lost by it: **server failures also go to `console.error`**, which is the
 container log — where whoever runs the machine already looks — and they keep accruing in
@@ -861,8 +882,8 @@ stored, like sessions.
 
 It replaces the admin typing a password and dictating it, which never expires, is
 readable by anyone who scrolls back, and is a password the person did not choose. That
-path still exists in the panel, and `scripts/reset-password.mjs` still works from the
-machine itself, but both are now the fallback rather than the procedure.
+path still exists in the panel, and `tabup reset-password` still works from the machine
+itself, but both are now the fallback rather than the procedure.
 
 ## Security notes
 \nThe full Internet-facing threat model, findings, deployment requirements and verification evidence live in [the security and infrastructure audit](docs/SECURITY-AUDIT.md).
@@ -905,9 +926,10 @@ machine itself, but both are now the fallback rather than the procedure.
   approved.
 - **Response headers**: a content policy, `frame-ancestors 'none'` and `X-Frame-Options`
   against clickjacking, `nosniff`, and a referrer policy — invitations carry a token in
-  the path, and a referrer carries the whole path. The content policy is nonce-based and is generated by `src/proxy.ts` for HTML routes;
-  API responses still receive the static hardening headers from `next.config.ts`. An
-  injected script therefore cannot load code from another host or post expenses to one.
+  the path, and a referrer carries the whole path. The content policy is nonce-based, with a
+  fresh nonce per page (`internal/httpapi/middleware.go`); API responses get the other
+  hardening headers and `Cache-Control: no-store`. An injected script therefore cannot load
+  code from another host or post expenses to one.
 
 There is no synchronizer CSRF token. JSON writes require `application/json`, forcing a
 CORS preflight outside this origin; the writes that carry **no body at all** — multipart
@@ -932,28 +954,27 @@ recovery are standard provider features, and the deployment this was written for
 
 ## Migrating from the JSON version
 
-```bash
-node scripts/migrate-json.mjs [source-directory]   # defaults to .splittrip-data
-```
-
-Idempotent, and the JSON files are never modified or deleted. Trips whose id already
-exists in the database are skipped. Imported trips arrive without an owner; the first
-account to exist adopts them on the next start (`adoptOrphanTrips`), and their members
-are bare names until somebody claims them.
+The importer from the one-JSON-file-per-trip storage of the first version
+(`scripts/migrate-json.mjs`) was removed in 0.8.1: every instance moved to SQLite long ago. A
+database that still has trips without an owner from that import keeps working — the first
+account to exist adopts them — and the script is in the history (`v0.8.0`) for anybody who
+still has the JSON files.
 
 ---
 
 ## Layout
 
 ```
-src/db/schema.ts      tables + why each one exists
-src/db/index.ts       connection, pragmas, schema creation on boot
-src/lib/store.ts      every read and write; the only place that touches the database
-src/lib/auth.ts       passwords, sessions, throttling
-src/lib/authorize.ts  the single gate every trip route goes through
-src/app/api/          route handlers
-scripts/              integration tests and the JSON importer
+cmd/tabup/              the binary: serve, health, backup-db, reset-password
+internal/db/            open, pragmas, schema.sql and the migrations that run on boot
+internal/store/         every read and write of trips, members, expenses and payments
+internal/auth/          passwords, sessions, throttling, approvals, provider accounts
+internal/httpapi/       router, middleware and route handlers; authorize.go is the gate
+internal/operator/      backup-db and reset-password
+internal/web/           the embedded Vite build and the pages Go writes itself
+src/                    the React interface, compiled by Vite into internal/web/dist
+scripts/                the HTTP suites and their launchers
 ```
 
-`authorize.ts` exists so that adding an endpoint without an access check is a visible
-omission rather than an easy accident.
+`internal/httpapi/authorize.go` exists so that adding an endpoint without an access check is
+a visible omission rather than an easy accident. More in [docs/GO-PORT.md](docs/GO-PORT.md).
