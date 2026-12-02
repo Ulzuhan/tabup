@@ -63,3 +63,21 @@ arquitecturas; registrar esa revisión y el valor exacto en
 login, cuentas/grupos, gastos y recibos en imágenes nativas. Si Next cambia la
 ubicación o estructura, revisar primero el verificador antes de aceptar la
 ausencia. Un bloqueo no etiqueta una nueva release y no cambia producción.
+
+### Prueba de vuelta y carril del CD de KaiCorp
+
+Cada candidata se prueba contra la release que el host de KaiCorp estará
+ejecutando cuando la reciba, y la publicación se detiene si falla. El detalle
+está en [`release/README.md`](release/README.md).
+
+- `scripts/rollback-baseline.py` resuelve la release anterior y verifica su
+  ejecución firmada.
+- `deploy/rehearsal/rehearsal.sh` ensaya anterior → candidata → anterior sobre
+  una misma base SQLite sintética, en amd64 y arm64, antes de crear el índice.
+- La etiqueta `io.kaicorp.tabup.rollback-image` nombra la anterior. El host solo
+  despliega solo si coincide con lo que corre.
+- `release/deploy.json` decide el carril: cualquier cambio en `src/db/` obliga a
+  `manual`.
+
+El contenedor responde en `/healthz` con 200 solo si la base contesta. Lo usan
+el `HEALTHCHECK` y las sondas del CD.
