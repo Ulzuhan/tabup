@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { KaiCorpAppSwitcher } from "./kaicorp-app-switcher";
 
 /**
@@ -46,7 +46,6 @@ export function KaiCorpHeader({
           className="flex min-w-0 items-center gap-2.5 transition-opacity hover:opacity-80"
           title={app}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/kaicorp-mark.png" alt="" width={26} height={26} className="block size-[26px] shrink-0" />
           <span
             className="truncate text-[16px] font-semibold tracking-tight"

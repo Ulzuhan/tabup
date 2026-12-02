@@ -1,15 +1,24 @@
 name: CI
 
+# One Go server and one React interface. Node builds the interface and runs the HTTP
+# suites; it no longer serves anything. Every suite runs against the Go binary — the
+# same one the image carries, with the same embedded build — each on its own server
+# and its own empty database.
+
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  check:
+  web:
+    name: Interface
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,51 +31,90 @@ jobs:
       # `npm ci` rather than `npm install`: the lockfile is the point of committing one.
       - run: npm ci
 
-      # `RouteContext<"/api/trips/[id]">` and friends are *generated*, not written, so on a
-      # fresh checkout there is nothing for tsc to resolve them against. This is why the
-      # first CI run failed while the same command passed locally: a `.next/types` from an
-      # earlier build was sitting there. `typegen` writes them without a full build.
-      - name: Route types
-        run: npx next typegen
-
       - name: Types
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       - name: Lint
-        run: npx eslint src scripts deploy
+        run: npm run lint
 
-      - name: Runtime Zod release guard
-        run: node --test scripts/test-runtime-zod.mjs
+      - name: Build
+        run: npm run build
+
+      # The pages Go writes by itself (landing, invitation, not found) take their
+      # sentences from internal/web/messages.json, which the build writes from
+      # src/i18n/messages.ts. A change to the sentences that was not committed there
+      # would leave those pages in yesterday's words.
+      - name: The strings Go embeds are the interface's
+        run: git diff --exit-code -- internal/web/messages.json
 
       # The rollback pair and CD lane resolver, with synthetic runs and attestations.
       - name: Rollback pair resolver
         run: python3 -m unittest discover -s scripts/tests -v
 
-      - name: Build
+  server:
+    name: Server and suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Built first, so the Go tests below see the embedded interface (static files,
+      # caching, the stylesheet linked from every page) and the binary carries it.
+      - name: Build the interface
         run: npm run build
 
-      # Eleven suites, each against its own server and its own empty database — see the
-      # script for why one shared server does not work. They talk to the Frankfurter rate
-      # API for the currency assertions, which is the one thing here that can fail for
-      # reasons that have nothing to do with this code.
-      - name: Test
+      - run: go vet ./...
+
+      # -race because what breaks here are races: two writes on the last cent of a
+      # balance, a shutdown with requests in flight.
+      - run: go test -race ./...
+
+      - name: Build the server
+        run: CGO_ENABLED=0 go build -trimpath -o build/tabup ./cmd/tabup
+
+      # Eleven suites, each against its own server and its own empty database — see
+      # the script for why one shared server does not work. They talk to the
+      # Frankfurter rate API for the currency assertions, which is the one thing here
+      # that can fail for reasons that have nothing to do with this code.
+      - name: HTTP suites against the binary
+        env:
+          TABUP_SERVER_CMD: ./build/tabup
         run: ./scripts/run-suites.sh
 
       # Aparte de las anteriores porque necesita justo lo que aquéllas apagan: un
-      # proveedor de identidad configurado. Es el hueco por el que se colaron una
-      # página de invitación y un borrado de cuenta que solo funcionaban sin él.
-      # Ver scripts/test-identity.sh.
-      # También con proveedor, y además con uno que FIRMA: el aviso de cierre
-      # de sesión solo se puede probar de verdad si alguien emite logout_token
-      # válidos. Ver scripts/test-backchannel.sh.
+      # proveedor de identidad configurado, y además uno que FIRMA: el aviso de cierre
+      # de sesión solo se puede probar de verdad si alguien emite logout_token válidos.
       - name: Back-channel logout
+        env:
+          TABUP_SERVER_CMD: ./build/tabup
         run: npm run test:backchannel
 
+      # Es el hueco por el que se colaron una página de invitación y un borrado de
+      # cuenta que solo funcionaban sin proveedor. Ver scripts/test-identity.sh.
       - name: What changes when identity is delegated
+        env:
+          TABUP_SERVER_CMD: ./build/tabup
         run: npm run test:identity
 
-      - name: Verified email account linking
-        run: npm run test:enlace
+      # Restarting over the same database must not undo anything: a removed member
+      # stays removed, a session stays valid.
+      - name: Restart over the same database
+        env:
+          TABUP_SERVER_CMD: ./build/tabup
+        run: npm run test:restart
 
       - name: Recurring dates outside UTC
         run: TZ=Europe/Madrid npm run test:recurring

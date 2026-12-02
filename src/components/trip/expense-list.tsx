@@ -108,7 +108,6 @@ export function ExpenseList({
                     // The photo replaces the category icon rather than sitting next to
                     // it: the row has no room for both, and a thumbnail of the actual
                     // receipt says more than the category ever did.
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={`/api/trips/${tripId}/receipt?file=${encodeURIComponent(expense.receipt)}`}
                       alt=""

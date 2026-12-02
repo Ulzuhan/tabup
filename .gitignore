@@ -6,7 +6,12 @@
 # testing
 /coverage
 
-# next.js
+# The Vite build, embedded into the binary. Only the placeholder that lets
+# `go:embed all:dist` compile before the first build is committed.
+/internal/web/dist/*
+!/internal/web/dist/.gitkeep
+
+# Left behind by the Next.js server this replaced
 /.next/
 /out/
 
@@ -32,7 +37,6 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts
 
 # TabUp data (never commit user data!)
 # .splittrip-data is the pre-SQLite layout that scripts/migrate-json.mjs imports from.
