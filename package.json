@@ -26,7 +26,6 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:api": "node scripts/test-api.mjs",
-    "migrate:json": "node scripts/migrate-json.mjs",
     "test:auth": "node scripts/test-auth.mjs",
     "test:recurring": "tsx scripts/test-recurring.mts",
     "test:money": "node scripts/test-money.mjs",
@@ -39,8 +38,7 @@
     "test:restart": "bash scripts/test-restart.sh",
     "test:identity": "bash scripts/test-identity.sh",
     "test:profile": "node scripts/test-profile.mjs",
-    "test:backchannel": "bash scripts/test-backchannel.sh",
-    "test:enlace": "tsx scripts/test-enlace-correo.mts"
+    "test:backchannel": "bash scripts/test-backchannel.sh"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
