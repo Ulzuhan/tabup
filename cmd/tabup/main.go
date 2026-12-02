@@ -91,7 +91,7 @@ func serve() error {
 		Receipts: httpapi.NoReceipts{},
 
 		// identity: the provider's end-session URL (oidc.endSessionUrl)
-		SessionEnder: httpapi.NoSessionEnder{},
+		SessionEnder: httpapi.NewSessionEnder(cfg),
 	}
 
 	api, err := httpapi.New(httpapi.Options{
