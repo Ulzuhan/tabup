@@ -621,8 +621,6 @@ function ReceiptScanner({
   if (receipt) {
     return (
       <div className="flex items-center gap-3 rounded-xl border border-border bg-secondary/40 p-2">
-        {/* eslint-disable-next-line @next/next/no-img-element -- a private, auth-gated
-            route that next/image cannot optimise anyway */}
         <img
           src={`/api/trips/${tripId}/receipt?file=${encodeURIComponent(receipt)}`}
           alt={t("expense.receipt")}
