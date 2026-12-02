@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/link";
+import { useRouter } from "@/app/navigation";
 import { toast } from "sonner";
 import { ArrowLeft, Check, Download, ExternalLink, Loader2 } from "lucide-react";
 import { useServerError, useT, useLocale, setLocale } from "@/i18n/provider";

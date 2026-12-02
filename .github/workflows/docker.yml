@@ -111,23 +111,8 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.slug }}
           cache-to: type=gha,mode=max,scope=${{ matrix.slug }}
           no-cache: ${{ startsWith(github.ref, 'refs/tags/') }}
-          # Refresh Debian security packages in the served image on every push.
+          # Refresh the Alpine security packages in the served image on every push.
           no-cache-filters: ${{ !startsWith(github.ref, 'refs/tags/') && 'runtime' || '' }}
-
-      - name: Check the exact tagged runtime for bundled Zod
-        shell: bash
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-          REPOSITORY: ${{ steps.ref.outputs.ref }}
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          IMAGE="$REGISTRY/$REPOSITORY@$DIGEST"
-          docker pull --platform "$PLATFORM" "$IMAGE"
-          docker run --rm --pull=never --platform "$PLATFORM" -i \
-            --read-only --network none --cap-drop ALL --security-opt no-new-privileges \
-            --entrypoint node "$IMAGE" --input-type=module - /app < scripts/verify-runtime-zod.mjs
 
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -313,8 +298,37 @@ jobs:
             ${{ steps.meta.outputs.labels }}
             io.kaicorp.tabup.rollback-image=${{ needs.previous.outputs.image }}
           no-cache: true
+      # The same user as every release before (the files in /data are its), and the
+      # binary alone: no Node in the runtime any more.
       - name: Runtime contract
-        run: docker run --rm --entrypoint sh tabup-candidate:ci -ec 'test "$(id -u)" = 10001; test -f /app/server.js'
+        run: |
+          docker run --rm --entrypoint sh tabup-candidate:ci -ec '
+            test "$(id -u):$(id -g)" = 10001:10001
+            test -x /usr/local/bin/tabup
+            test "$TABUP_DB" = /data/tabup.db && test "$PORT" = 3457 && test "$TZ" = UTC
+            if command -v node; then exit 1; fi'
+
+      # The image serves its own interface: a page links the embedded stylesheet and
+      # script, both answer with their types and a year of caching, the manifest of the
+      # build is not served, and the health probe is the binary's own subcommand.
+      - name: Pages and assets from the image
+        run: |
+          set -euo pipefail
+          docker run -d --name tabup-ci -p 127.0.0.1:3457:3457 --read-only \
+            --tmpfs /data:rw,uid=10001,gid=10001,mode=0700 -e TABUP_REGISTRATION=open tabup-candidate:ci
+          trap 'docker logs tabup-ci | tail -40; docker rm -f tabup-ci >/dev/null' EXIT
+          for _ in $(seq 1 30); do docker exec tabup-ci tabup health && break; sleep 1; done
+          docker exec tabup-ci tabup health
+          page=$(curl -fsS http://127.0.0.1:3457/)
+          css=$(grep -o 'href="/assets/[^"]*\.css"' <<<"$page" | head -1 | cut -d'"' -f2)
+          js=$(grep -o 'src="/assets/[^"]*\.js"' <<<"$page" | head -1 | cut -d'"' -f2)
+          test -n "$css" && test -n "$js"
+          curl -fsS -D - -o /dev/null "http://127.0.0.1:3457$css" | grep -i '^content-type: text/css' >/dev/null
+          curl -fsS -D - -o /dev/null "http://127.0.0.1:3457$js" | grep -i '^cache-control: public, max-age=31536000, immutable' >/dev/null
+          curl -fsS -o /dev/null http://127.0.0.1:3457/kaicorp-mark.png
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3457/.vite/manifest.json)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3457/login)" = 200
+
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: tabup-candidate:ci

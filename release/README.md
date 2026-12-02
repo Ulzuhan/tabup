@@ -40,7 +40,8 @@ published**; from then on the previous release resolves by itself.
 - `{"deploy": "auto"}`: patch and minor releases are promoted automatically after their CI.
 - `{"deploy": "manual", "reason": "..."}`: the host waits for an operator cutover.
 
-CI refuses `auto` when anything under `src/db/` changed since the previous release. That
+CI refuses `auto` when anything under `internal/db/` (the Go server's schema and boot
+migrations; `src/db/` for the Node releases) changed since the previous release. That
 directory holds the schema and the migrations that run at every boot, including `DROP COLUMN`
 and one-off repairs. An older release may not survive them, and synthetic data cannot prove it
 will. Major versions are always manual on the host.

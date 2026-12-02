@@ -1,0 +1,388 @@
+# sqlite_master: type | name | tbl_name | sql
+index | activity_trip_idx | activity | CREATE INDEX activity_trip_idx ON activity(trip_id, created_at)
+index | comments_expense_idx | comments | CREATE INDEX comments_expense_idx ON comments(expense_id)
+index | error_log_last_idx | error_log | CREATE INDEX error_log_last_idx ON error_log(last_seen)
+index | error_log_same_idx | error_log | CREATE UNIQUE INDEX error_log_same_idx ON error_log(context, message)
+index | expenses_client_idx | expenses | CREATE UNIQUE INDEX expenses_client_idx ON expenses(trip_id, client_id) WHERE client_id IS NOT NULL
+index | expenses_date_idx | expenses | CREATE INDEX expenses_date_idx ON expenses(date)
+index | expenses_trip_idx | expenses | CREATE INDEX expenses_trip_idx ON expenses(trip_id)
+index | invites_trip_idx | invites | CREATE INDEX invites_trip_idx ON invites(trip_id)
+index | members_trip_idx | members | CREATE INDEX members_trip_idx ON members(trip_id)
+index | members_trip_user_idx | members | CREATE UNIQUE INDEX members_trip_user_idx ON members(trip_id, user_id) WHERE user_id IS NOT NULL
+index | password_resets_user_idx | password_resets | CREATE INDEX password_resets_user_idx ON password_resets(user_id)
+index | payments_client_idx | payments | CREATE UNIQUE INDEX payments_client_idx ON payments(trip_id, client_id) WHERE client_id IS NOT NULL
+index | payments_trip_idx | payments | CREATE INDEX payments_trip_idx ON payments(trip_id)
+index | push_user_idx | push_subscriptions | CREATE INDEX push_user_idx ON push_subscriptions(user_id)
+index | recurring_user_idx | recurring | CREATE INDEX recurring_user_idx ON recurring(user_id)
+index | sessions_user_idx | sessions | CREATE INDEX sessions_user_idx ON sessions(user_id)
+index | splits_expense_idx | expense_splits | CREATE INDEX splits_expense_idx ON expense_splits(expense_id)
+index | sqlite_autoindex_activity_1 | activity | NULL
+index | sqlite_autoindex_app_settings_1 | app_settings | NULL
+index | sqlite_autoindex_applied_repairs_1 | applied_repairs | NULL
+index | sqlite_autoindex_comments_1 | comments | NULL
+index | sqlite_autoindex_error_log_1 | error_log | NULL
+index | sqlite_autoindex_expense_splits_1 | expense_splits | NULL
+index | sqlite_autoindex_expenses_1 | expenses | NULL
+index | sqlite_autoindex_invites_1 | invites | NULL
+index | sqlite_autoindex_members_1 | members | NULL
+index | sqlite_autoindex_password_resets_1 | password_resets | NULL
+index | sqlite_autoindex_payments_1 | payments | NULL
+index | sqlite_autoindex_push_subscriptions_1 | push_subscriptions | NULL
+index | sqlite_autoindex_recurring_1 | recurring | NULL
+index | sqlite_autoindex_sessions_1 | sessions | NULL
+index | sqlite_autoindex_trip_access_1 | trip_access | NULL
+index | sqlite_autoindex_trips_1 | trips | NULL
+index | sqlite_autoindex_users_1 | users | NULL
+index | sqlite_autoindex_users_2 | users | NULL
+index | trip_access_user_idx | trip_access | CREATE INDEX trip_access_user_idx ON trip_access(user_id)
+index | trips_owner_idx | trips | CREATE INDEX trips_owner_idx ON trips(owner_id)
+table | activity | activity | CREATE TABLE activity (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      actor_name TEXT NOT NULL,
+      action TEXT NOT NULL,
+      subject TEXT,
+      created_at INTEGER NOT NULL
+    )
+table | app_settings | app_settings | CREATE TABLE app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )
+table | applied_repairs | applied_repairs | CREATE TABLE applied_repairs (
+       name TEXT PRIMARY KEY,
+       applied_at INTEGER NOT NULL
+     )
+table | comments | comments | CREATE TABLE comments (
+      id TEXT PRIMARY KEY,
+      expense_id TEXT NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      author_name TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )
+table | error_log | error_log | CREATE TABLE error_log (
+      id TEXT PRIMARY KEY,
+      context TEXT NOT NULL,
+      message TEXT NOT NULL,
+      stack TEXT,
+      first_seen INTEGER NOT NULL,
+      last_seen INTEGER NOT NULL,
+      count INTEGER NOT NULL DEFAULT 1,
+      acknowledged_at INTEGER
+    )
+table | expense_splits | expense_splits | CREATE TABLE expense_splits (
+      expense_id TEXT NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
+      member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+      share REAL NOT NULL DEFAULT 1,
+      PRIMARY KEY (expense_id, member_id)
+    )
+table | expenses | expenses | CREATE TABLE expenses (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      description TEXT NOT NULL,
+      amount REAL NOT NULL,
+      currency TEXT NOT NULL,
+      amount_base REAL NOT NULL,
+      paid_by TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+      category TEXT NOT NULL DEFAULT 'other',
+      date INTEGER NOT NULL,
+      exchange_rate REAL,
+      rate_available INTEGER NOT NULL DEFAULT 1
+    , client_id TEXT, note TEXT, receipt TEXT, created_by TEXT REFERENCES users(id) ON DELETE SET NULL)
+table | invites | invites | CREATE TABLE invites (
+      token TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    , member_id TEXT REFERENCES members(id) ON DELETE SET NULL, email TEXT)
+table | members | members | CREATE TABLE members (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      emoji TEXT NOT NULL DEFAULT '😊',
+      position INTEGER NOT NULL DEFAULT 0
+    , former_account INTEGER NOT NULL DEFAULT 0, user_id TEXT REFERENCES users(id) ON DELETE SET NULL)
+table | password_resets | password_resets | CREATE TABLE password_resets (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER
+    )
+table | payments | payments | CREATE TABLE payments (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      from_member TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+      to_member TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+      amount REAL NOT NULL,
+      date INTEGER NOT NULL,
+      note TEXT
+    , client_id TEXT, created_by TEXT REFERENCES users(id) ON DELETE SET NULL, currency TEXT, amount_base REAL, rate_available INTEGER NOT NULL DEFAULT 1)
+table | push_subscriptions | push_subscriptions | CREATE TABLE push_subscriptions (
+      endpoint TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )
+table | recurring | recurring | CREATE TABLE recurring (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      amount REAL NOT NULL,
+      currency TEXT NOT NULL,
+      amount_base REAL NOT NULL,
+      period TEXT NOT NULL DEFAULT 'monthly',
+      charge_day INTEGER NOT NULL DEFAULT 1,
+      charge_month INTEGER,
+      category TEXT NOT NULL DEFAULT 'other',
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER,
+      note TEXT,
+      created_at INTEGER NOT NULL
+    )
+table | sessions | sessions | CREATE TABLE sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    )
+table | trip_access | trip_access | CREATE TABLE trip_access (
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (trip_id, user_id)
+    )
+table | trips | trips | CREATE TABLE trips (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'EUR',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1
+    , owner_id TEXT REFERENCES users(id) ON DELETE SET NULL, budget REAL, kind TEXT NOT NULL DEFAULT 'trip')
+table | users | users | CREATE TABLE users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      plan TEXT NOT NULL DEFAULT 'free'
+    , role TEXT NOT NULL DEFAULT 'user', approved_at INTEGER, oidc_sub TEXT, emoji TEXT, default_currency TEXT NOT NULL DEFAULT 'EUR', pay_to TEXT, notify_expenses INTEGER NOT NULL DEFAULT 1, notify_comments INTEGER NOT NULL DEFAULT 1, notify_settlements INTEGER NOT NULL DEFAULT 1)
+
+# table_info(activity): cid | name | type | notnull | dflt_value | pk
+0 | id | TEXT | 0 | NULL | 1
+1 | trip_id | TEXT | 1 | NULL | 0
+2 | user_id | TEXT | 0 | NULL | 0
+3 | actor_name | TEXT | 1 | NULL | 0
+4 | action | TEXT | 1 | NULL | 0
+5 | subject | TEXT | 0 | NULL | 0
+6 | created_at | INTEGER | 1 | NULL | 0
+# index_list(activity): name | unique | origin | partial
+activity_trip_idx | 0 | c | 0
+sqlite_autoindex_activity_1 | 1 | pk | 0
+
+# table_info(app_settings): cid | name | type | notnull | dflt_value | pk
+0 | key | TEXT | 0 | NULL | 1
+1 | value | TEXT | 1 | NULL | 0
+# index_list(app_settings): name | unique | origin | partial
+sqlite_autoindex_app_settings_1 | 1 | pk | 0
+
+# table_info(applied_repairs): cid | name | type | notnull | dflt_value | pk
+0 | name | TEXT | 0 | NULL | 1
+1 | applied_at | INTEGER | 1 | NULL | 0
+# index_list(applied_repairs): name | unique | origin | partial
+sqlite_autoindex_applied_repairs_1 | 1 | pk | 0
+
+# table_info(comments): cid | name | type | notnull | dflt_value | pk
+0 | id | TEXT | 0 | NULL | 1
+1 | expense_id | TEXT | 1 | NULL | 0
+2 | trip_id | TEXT | 1 | NULL | 0
+3 | user_id | TEXT | 0 | NULL | 0
+4 | author_name | TEXT | 1 | NULL | 0
+5 | body | TEXT | 1 | NULL | 0
+6 | created_at | INTEGER | 1 | NULL | 0
+# index_list(comments): name | unique | origin | partial
+comments_expense_idx | 0 | c | 0
+sqlite_autoindex_comments_1 | 1 | pk | 0
+
+# table_info(error_log): cid | name | type | notnull | dflt_value | pk
+0 | id | TEXT | 0 | NULL | 1
+1 | context | TEXT | 1 | NULL | 0
+2 | message | TEXT | 1 | NULL | 0
+3 | stack | TEXT | 0 | NULL | 0
+4 | first_seen | INTEGER | 1 | NULL | 0
+5 | last_seen | INTEGER | 1 | NULL | 0
+6 | count | INTEGER | 1 | 1 | 0
+7 | acknowledged_at | INTEGER | 0 | NULL | 0
+# index_list(error_log): name | unique | origin | partial
+error_log_last_idx | 0 | c | 0
+error_log_same_idx | 1 | c | 0
+sqlite_autoindex_error_log_1 | 1 | pk | 0
+
+# table_info(expense_splits): cid | name | type | notnull | dflt_value | pk
+0 | expense_id | TEXT | 1 | NULL | 1
+1 | member_id | TEXT | 1 | NULL | 2
+2 | share | REAL | 1 | 1 | 0
+# index_list(expense_splits): name | unique | origin | partial
+splits_expense_idx | 0 | c | 0
+sqlite_autoindex_expense_splits_1 | 1 | pk | 0
+
+# table_info(expenses): cid | name | type | notnull | dflt_value | pk
+0 | id | TEXT | 0 | NULL | 1
+1 | trip_id | TEXT | 1 | NULL | 0
+2 | description | TEXT | 1 | NULL | 0
+3 | amount | REAL | 1 | NULL | 0
+4 | currency | TEXT | 1 | NULL | 0
+5 | amount_base | REAL | 1 | NULL | 0
+6 | paid_by | TEXT | 1 | NULL | 0
+7 | category | TEXT | 1 | 'other' | 0
+8 | date | INTEGER | 1 | NULL | 0
+9 | exchange_rate | REAL | 0 | NULL | 0
+10 | rate_available | INTEGER | 1 | 1 | 0
+11 | client_id | TEXT | 0 | NULL | 0
+12 | note | TEXT | 0 | NULL | 0
+13 | receipt | TEXT | 0 | NULL | 0
+14 | created_by | TEXT | 0 | NULL | 0
+# index_list(expenses): name | unique | origin | partial
+expenses_client_idx | 1 | c | 1
+expenses_date_idx | 0 | c | 0
+expenses_trip_idx | 0 | c | 0
+sqlite_autoindex_expenses_1 | 1 | pk | 0
+
+# table_info(invites): cid | name | type | notnull | dflt_value | pk
+0 | token | TEXT | 0 | NULL | 1
+1 | trip_id | TEXT | 1 | NULL | 0
+2 | created_at | INTEGER | 1 | NULL | 0
+3 | expires_at | INTEGER | 1 | NULL | 0
+4 | member_id | TEXT | 0 | NULL | 0
+5 | email | TEXT | 0 | NULL | 0
+# index_list(invites): name | unique | origin | partial
+invites_trip_idx | 0 | c | 0
+sqlite_autoindex_invites_1 | 1 | pk | 0
+
+# table_info(members): cid | name | type | notnull | dflt_value | pk
+0 | id | TEXT | 0 | NULL | 1
+1 | trip_id | TEXT | 1 | NULL | 0
+2 | name | TEXT | 1 | NULL | 0
+3 | emoji | TEXT | 1 | '😊' | 0
+4 | position | INTEGER | 1 | 0 | 0
+5 | former_account | INTEGER | 1 | 0 | 0
+6 | user_id | TEXT | 0 | NULL | 0
+# index_list(members): name | unique | origin | partial
+members_trip_idx | 0 | c | 0
+members_trip_user_idx | 1 | c | 1
+sqlite_autoindex_members_1 | 1 | pk | 0
+
+# table_info(password_resets): cid | name | type | notnull | dflt_value | pk
+0 | token_hash | TEXT | 0 | NULL | 1
+1 | user_id | TEXT | 1 | NULL | 0
+2 | created_at | INTEGER | 1 | NULL | 0
+3 | expires_at | INTEGER | 1 | NULL | 0
+4 | used_at | INTEGER | 0 | NULL | 0
+# index_list(password_resets): name | unique | origin | partial
+password_resets_user_idx | 0 | c | 0
+sqlite_autoindex_password_resets_1 | 1 | pk | 0
+
+# table_info(payments): cid | name | type | notnull | dflt_value | pk
+0 | id | TEXT | 0 | NULL | 1
+1 | trip_id | TEXT | 1 | NULL | 0
+2 | from_member | TEXT | 1 | NULL | 0
+3 | to_member | TEXT | 1 | NULL | 0
+4 | amount | REAL | 1 | NULL | 0
+5 | date | INTEGER | 1 | NULL | 0
+6 | note | TEXT | 0 | NULL | 0
+7 | client_id | TEXT | 0 | NULL | 0
+8 | created_by | TEXT | 0 | NULL | 0
+9 | currency | TEXT | 0 | NULL | 0
+10 | amount_base | REAL | 0 | NULL | 0
+11 | rate_available | INTEGER | 1 | 1 | 0
+# index_list(payments): name | unique | origin | partial
+payments_client_idx | 1 | c | 1
+payments_trip_idx | 0 | c | 0
+sqlite_autoindex_payments_1 | 1 | pk | 0
+
+# table_info(push_subscriptions): cid | name | type | notnull | dflt_value | pk
+0 | endpoint | TEXT | 0 | NULL | 1
+1 | user_id | TEXT | 1 | NULL | 0
+2 | p256dh | TEXT | 1 | NULL | 0
+3 | auth | TEXT | 1 | NULL | 0
+4 | created_at | INTEGER | 1 | NULL | 0
+# index_list(push_subscriptions): name | unique | origin | partial
+push_user_idx | 0 | c | 0
+sqlite_autoindex_push_subscriptions_1 | 1 | pk | 0
+
+# table_info(recurring): cid | name | type | notnull | dflt_value | pk
+0 | id | TEXT | 0 | NULL | 1
+1 | user_id | TEXT | 1 | NULL | 0
+2 | name | TEXT | 1 | NULL | 0
+3 | amount | REAL | 1 | NULL | 0
+4 | currency | TEXT | 1 | NULL | 0
+5 | amount_base | REAL | 1 | NULL | 0
+6 | period | TEXT | 1 | 'monthly' | 0
+7 | charge_day | INTEGER | 1 | 1 | 0
+8 | charge_month | INTEGER | 0 | NULL | 0
+9 | category | TEXT | 1 | 'other' | 0
+10 | started_at | INTEGER | 1 | NULL | 0
+11 | ended_at | INTEGER | 0 | NULL | 0
+12 | note | TEXT | 0 | NULL | 0
+13 | created_at | INTEGER | 1 | NULL | 0
+# index_list(recurring): name | unique | origin | partial
+recurring_user_idx | 0 | c | 0
+sqlite_autoindex_recurring_1 | 1 | pk | 0
+
+# table_info(sessions): cid | name | type | notnull | dflt_value | pk
+0 | token_hash | TEXT | 0 | NULL | 1
+1 | user_id | TEXT | 1 | NULL | 0
+2 | created_at | INTEGER | 1 | NULL | 0
+3 | expires_at | INTEGER | 1 | NULL | 0
+# index_list(sessions): name | unique | origin | partial
+sessions_user_idx | 0 | c | 0
+sqlite_autoindex_sessions_1 | 1 | pk | 0
+
+# table_info(trip_access): cid | name | type | notnull | dflt_value | pk
+0 | trip_id | TEXT | 1 | NULL | 1
+1 | user_id | TEXT | 1 | NULL | 2
+2 | created_at | INTEGER | 1 | NULL | 0
+# index_list(trip_access): name | unique | origin | partial
+sqlite_autoindex_trip_access_1 | 1 | pk | 0
+trip_access_user_idx | 0 | c | 0
+
+# table_info(trips): cid | name | type | notnull | dflt_value | pk
+0 | id | TEXT | 0 | NULL | 1
+1 | name | TEXT | 1 | NULL | 0
+2 | currency | TEXT | 1 | 'EUR' | 0
+3 | created_at | INTEGER | 1 | NULL | 0
+4 | updated_at | INTEGER | 1 | NULL | 0
+5 | version | INTEGER | 1 | 1 | 0
+6 | owner_id | TEXT | 0 | NULL | 0
+7 | budget | REAL | 0 | NULL | 0
+8 | kind | TEXT | 1 | 'trip' | 0
+# index_list(trips): name | unique | origin | partial
+sqlite_autoindex_trips_1 | 1 | pk | 0
+trips_owner_idx | 0 | c | 0
+
+# table_info(users): cid | name | type | notnull | dflt_value | pk
+0 | id | TEXT | 0 | NULL | 1
+1 | email | TEXT | 1 | NULL | 0
+2 | name | TEXT | 1 | NULL | 0
+3 | password_hash | TEXT | 1 | NULL | 0
+4 | created_at | INTEGER | 1 | NULL | 0
+5 | plan | TEXT | 1 | 'free' | 0
+6 | role | TEXT | 1 | 'user' | 0
+7 | approved_at | INTEGER | 0 | NULL | 0
+8 | oidc_sub | TEXT | 0 | NULL | 0
+9 | emoji | TEXT | 0 | NULL | 0
+10 | default_currency | TEXT | 1 | 'EUR' | 0
+11 | pay_to | TEXT | 0 | NULL | 0
+12 | notify_expenses | INTEGER | 1 | 1 | 0
+13 | notify_comments | INTEGER | 1 | 1 | 0
+14 | notify_settlements | INTEGER | 1 | 1 | 0
+# index_list(users): name | unique | origin | partial
+sqlite_autoindex_users_1 | 1 | pk | 0
+sqlite_autoindex_users_2 | 1 | u | 0
+
+# applied_repairs: name
+access-and-seats

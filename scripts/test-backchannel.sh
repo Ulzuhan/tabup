@@ -18,6 +18,12 @@ set -m
 
 cd "$(dirname "$0")/.."
 
+# El servidor: por defecto el binario Go (`go build -o build/tabup ./cmd/tabup`); con TABUP_SERVER_CMD,
+# cualquier otro que lea las mismas variables (HOSTNAME, PORT, TABUP_*), p. ej. el
+# binario Go: TABUP_SERVER_CMD=./build/tabup
+# Ruta relativa a la raíz del repositorio, o absoluta. Las aserciones no cambian.
+SERVER_CMD="${TABUP_SERVER_CMD:-./build/tabup}"
+
 PORT="${PORT:-3992}"
 export BASE="http://127.0.0.1:$PORT"
 export PUERTO_IDP="${PUERTO_IDP:-9998}"
@@ -50,7 +56,7 @@ TABUP_DB="$DB" TABUP_DATA_DIR="$WORK" TABUP_REGISTRATION=closed \
   TABUP_OIDC_ISSUER="$EMISOR/" \
   TABUP_OIDC_REDIRECT_URI="$BASE/api/auth/callback" \
   HOSTNAME=127.0.0.1 PORT="$PORT" \
-  node .next/standalone/server.js >"$LOG" 2>&1 &
+  $SERVER_CMD >"$LOG" 2>&1 &
 server_pid=$!
 
 for _ in $(seq 1 90); do

@@ -62,10 +62,13 @@ stop_server() {
   sleep 1
 }
 
+# Por defecto el binario Go (build/tabup); TABUP_SERVER_CMD arranca otro servidor, con PORT y HOSTNAME por entorno. Ruta relativa a
+# la raíz del repositorio, o absoluta.
 start_server() {
   cd "$ROOT" || return 1
   TABUP_DB="$DB" TABUP_DATA_DIR="$WORK" TABUP_REGISTRATION=open \
-    npx next dev -p "$PORT" >> "$LOG" 2>&1 &
+    HOSTNAME=127.0.0.1 PORT="$PORT" \
+    ${TABUP_SERVER_CMD:-./build/tabup} >> "$LOG" 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 60); do
     curl -s -o /dev/null -m 2 "http://127.0.0.1:$PORT/api/auth/me" && return 0

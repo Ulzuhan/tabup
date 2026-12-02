@@ -1,0 +1,1419 @@
+[
+  {
+    "name": "ten between three",
+    "trip": {
+      "members": [
+        "a",
+        "b",
+        "c"
+      ],
+      "expenses": [
+        {
+          "amountBase": 10,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 10,
+        "totalShare": 3.34,
+        "balance": 6.66
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 3.33,
+        "balance": -3.33
+      },
+      {
+        "memberId": "c",
+        "totalPaid": 0,
+        "totalShare": 3.33,
+        "balance": -3.33
+      }
+    ],
+    "settlements": [
+      {
+        "from": "b",
+        "to": "a",
+        "amount": 3.33
+      },
+      {
+        "from": "c",
+        "to": "a",
+        "amount": 3.33
+      }
+    ],
+    "shares": [
+      {
+        "a": 3.34,
+        "b": 3.33,
+        "c": 3.33
+      }
+    ]
+  },
+  {
+    "name": "uneven three to one",
+    "trip": {
+      "members": [
+        "a",
+        "b"
+      ],
+      "expenses": [
+        {
+          "amountBase": 100,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b"
+          ],
+          "splitShares": {
+            "a": 3,
+            "b": 1
+          }
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 100,
+        "totalShare": 75,
+        "balance": 25
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 25,
+        "balance": -25
+      }
+    ],
+    "settlements": [
+      {
+        "from": "b",
+        "to": "a",
+        "amount": 25
+      }
+    ],
+    "shares": [
+      {
+        "a": 75,
+        "b": 25
+      }
+    ]
+  },
+  {
+    "name": "fractional weights",
+    "trip": {
+      "members": [
+        "a",
+        "b",
+        "c"
+      ],
+      "expenses": [
+        {
+          "amountBase": 77.77,
+          "paidBy": "b",
+          "splitAmong": [
+            "a",
+            "b",
+            "c"
+          ],
+          "splitShares": {
+            "a": 0.5,
+            "b": 1.5,
+            "c": 2
+          }
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 0,
+        "totalShare": 9.72,
+        "balance": -9.72
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 77.77,
+        "totalShare": 29.16,
+        "balance": 48.61
+      },
+      {
+        "memberId": "c",
+        "totalPaid": 0,
+        "totalShare": 38.89,
+        "balance": -38.89
+      }
+    ],
+    "settlements": [
+      {
+        "from": "c",
+        "to": "b",
+        "amount": 38.89
+      },
+      {
+        "from": "a",
+        "to": "b",
+        "amount": 9.72
+      }
+    ],
+    "shares": [
+      {
+        "a": 9.72,
+        "b": 29.16,
+        "c": 38.89
+      }
+    ]
+  },
+  {
+    "name": "a zero weight is not a weight",
+    "trip": {
+      "members": [
+        "a",
+        "b",
+        "c"
+      ],
+      "expenses": [
+        {
+          "amountBase": 50,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b",
+            "c"
+          ],
+          "splitShares": {
+            "a": 0,
+            "b": 2,
+            "c": 1
+          }
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 50,
+        "totalShare": 0,
+        "balance": 50
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 33.33,
+        "balance": -33.33
+      },
+      {
+        "memberId": "c",
+        "totalPaid": 0,
+        "totalShare": 16.67,
+        "balance": -16.67
+      }
+    ],
+    "settlements": [
+      {
+        "from": "b",
+        "to": "a",
+        "amount": 33.33
+      },
+      {
+        "from": "c",
+        "to": "a",
+        "amount": 16.67
+      }
+    ],
+    "shares": [
+      {
+        "b": 33.33,
+        "c": 16.67
+      }
+    ]
+  },
+  {
+    "name": "all weights zero splits evenly",
+    "trip": {
+      "members": [
+        "a",
+        "b"
+      ],
+      "expenses": [
+        {
+          "amountBase": 9.99,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b"
+          ],
+          "splitShares": {
+            "a": 0,
+            "b": 0
+          }
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 9.99,
+        "totalShare": 5,
+        "balance": 4.99
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 4.99,
+        "balance": -4.99
+      }
+    ],
+    "settlements": [
+      {
+        "from": "b",
+        "to": "a",
+        "amount": 4.99
+      }
+    ],
+    "shares": [
+      {
+        "a": 5,
+        "b": 4.99
+      }
+    ]
+  },
+  {
+    "name": "weights for nobody in the split",
+    "trip": {
+      "members": [
+        "a",
+        "b"
+      ],
+      "expenses": [
+        {
+          "amountBase": 10,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b"
+          ],
+          "splitShares": {
+            "z": 4
+          }
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 10,
+        "totalShare": 5,
+        "balance": 5
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 5,
+        "balance": -5
+      }
+    ],
+    "settlements": [
+      {
+        "from": "b",
+        "to": "a",
+        "amount": 5
+      }
+    ],
+    "shares": [
+      {
+        "a": 5,
+        "b": 5
+      }
+    ]
+  },
+  {
+    "name": "a removed member keeps their cents out",
+    "trip": {
+      "members": [
+        "a",
+        "b"
+      ],
+      "expenses": [
+        {
+          "amountBase": 30,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b",
+            "gone"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 30,
+        "totalShare": 10,
+        "balance": 20
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 10,
+        "balance": -10
+      }
+    ],
+    "settlements": [
+      {
+        "from": "b",
+        "to": "a",
+        "amount": 10
+      }
+    ],
+    "shares": [
+      {
+        "a": 10,
+        "b": 10,
+        "gone": 10
+      }
+    ]
+  },
+  {
+    "name": "the payer may be outside the split",
+    "trip": {
+      "members": [
+        "a",
+        "b",
+        "c"
+      ],
+      "expenses": [
+        {
+          "amountBase": 45.5,
+          "paidBy": "a",
+          "splitAmong": [
+            "b",
+            "c"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 45.5,
+        "totalShare": 0,
+        "balance": 45.5
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 22.75,
+        "balance": -22.75
+      },
+      {
+        "memberId": "c",
+        "totalPaid": 0,
+        "totalShare": 22.75,
+        "balance": -22.75
+      }
+    ],
+    "settlements": [
+      {
+        "from": "b",
+        "to": "a",
+        "amount": 22.75
+      },
+      {
+        "from": "c",
+        "to": "a",
+        "amount": 22.75
+      }
+    ],
+    "shares": [
+      {
+        "b": 22.75,
+        "c": 22.75
+      }
+    ]
+  },
+  {
+    "name": "a payer nobody knows",
+    "trip": {
+      "members": [
+        "a",
+        "b"
+      ],
+      "expenses": [
+        {
+          "amountBase": 20,
+          "paidBy": "ghost",
+          "splitAmong": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 0,
+        "totalShare": 10,
+        "balance": -10
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 10,
+        "balance": -10
+      }
+    ],
+    "settlements": [],
+    "shares": [
+      {
+        "a": 10,
+        "b": 10
+      }
+    ]
+  },
+  {
+    "name": "payments move the balance",
+    "trip": {
+      "members": [
+        "a",
+        "b",
+        "c"
+      ],
+      "expenses": [
+        {
+          "amountBase": 90,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b",
+            "c"
+          ]
+        },
+        {
+          "amountBase": 15.01,
+          "paidBy": "b",
+          "splitAmong": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      ],
+      "payments": [
+        {
+          "from": "c",
+          "to": "a",
+          "amountBase": 30
+        },
+        {
+          "from": "b",
+          "to": "a",
+          "amountBase": 10.5
+        }
+      ]
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 49.5,
+        "totalShare": 35.01,
+        "balance": 14.49
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 15.01,
+        "totalShare": 24.5,
+        "balance": -9.49
+      },
+      {
+        "memberId": "c",
+        "totalPaid": 0,
+        "totalShare": 5,
+        "balance": -5
+      }
+    ],
+    "settlements": [
+      {
+        "from": "b",
+        "to": "a",
+        "amount": 9.49
+      },
+      {
+        "from": "c",
+        "to": "a",
+        "amount": 5
+      }
+    ],
+    "shares": [
+      {
+        "a": 30,
+        "b": 30,
+        "c": 30
+      },
+      {
+        "a": 5.01,
+        "b": 5,
+        "c": 5
+      }
+    ]
+  },
+  {
+    "name": "settled to zero",
+    "trip": {
+      "members": [
+        "a",
+        "b"
+      ],
+      "expenses": [
+        {
+          "amountBase": 20,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "payments": [
+        {
+          "from": "b",
+          "to": "a",
+          "amountBase": 10
+        }
+      ]
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 10,
+        "totalShare": 10,
+        "balance": 0
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 0,
+        "balance": 0
+      }
+    ],
+    "settlements": [],
+    "shares": [
+      {
+        "a": 10,
+        "b": 10
+      }
+    ]
+  },
+  {
+    "name": "overpaid flips the debt",
+    "trip": {
+      "members": [
+        "a",
+        "b"
+      ],
+      "expenses": [
+        {
+          "amountBase": 20,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "payments": [
+        {
+          "from": "b",
+          "to": "a",
+          "amountBase": 25
+        }
+      ]
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": -5,
+        "totalShare": 10,
+        "balance": -15
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": -15,
+        "balance": 15
+      }
+    ],
+    "settlements": [
+      {
+        "from": "a",
+        "to": "b",
+        "amount": 15
+      }
+    ],
+    "shares": [
+      {
+        "a": 10,
+        "b": 10
+      }
+    ]
+  },
+  {
+    "name": "seven ways",
+    "trip": {
+      "members": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g"
+      ],
+      "expenses": [
+        {
+          "amountBase": 100.01,
+          "paidBy": "c",
+          "splitAmong": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 0,
+        "totalShare": 14.29,
+        "balance": -14.29
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 14.29,
+        "balance": -14.29
+      },
+      {
+        "memberId": "c",
+        "totalPaid": 100.01,
+        "totalShare": 14.29,
+        "balance": 85.72
+      },
+      {
+        "memberId": "d",
+        "totalPaid": 0,
+        "totalShare": 14.29,
+        "balance": -14.29
+      },
+      {
+        "memberId": "e",
+        "totalPaid": 0,
+        "totalShare": 14.29,
+        "balance": -14.29
+      },
+      {
+        "memberId": "f",
+        "totalPaid": 0,
+        "totalShare": 14.28,
+        "balance": -14.28
+      },
+      {
+        "memberId": "g",
+        "totalPaid": 0,
+        "totalShare": 14.28,
+        "balance": -14.28
+      }
+    ],
+    "settlements": [
+      {
+        "from": "a",
+        "to": "c",
+        "amount": 14.29
+      },
+      {
+        "from": "b",
+        "to": "c",
+        "amount": 14.29
+      },
+      {
+        "from": "d",
+        "to": "c",
+        "amount": 14.29
+      },
+      {
+        "from": "e",
+        "to": "c",
+        "amount": 14.29
+      },
+      {
+        "from": "f",
+        "to": "c",
+        "amount": 14.28
+      },
+      {
+        "from": "g",
+        "to": "c",
+        "amount": 14.28
+      }
+    ],
+    "shares": [
+      {
+        "a": 14.29,
+        "b": 14.29,
+        "c": 14.29,
+        "d": 14.29,
+        "e": 14.29,
+        "f": 14.28,
+        "g": 14.28
+      }
+    ]
+  },
+  {
+    "name": "half a cent rounds up",
+    "trip": {
+      "members": [
+        "a",
+        "b"
+      ],
+      "expenses": [
+        {
+          "amountBase": 0.005,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b"
+          ]
+        },
+        {
+          "amountBase": 1.005,
+          "paidBy": "b",
+          "splitAmong": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 0.01,
+        "totalShare": 0.51,
+        "balance": -0.5
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 1,
+        "totalShare": 0.5,
+        "balance": 0.5
+      }
+    ],
+    "settlements": [
+      {
+        "from": "a",
+        "to": "b",
+        "amount": 0.5
+      }
+    ],
+    "shares": [
+      {
+        "a": 0.01,
+        "b": 0
+      },
+      {
+        "a": 0.5,
+        "b": 0.5
+      }
+    ]
+  },
+  {
+    "name": "negative halves round towards +infinity",
+    "trip": {
+      "members": [
+        "a",
+        "b"
+      ],
+      "expenses": [
+        {
+          "amountBase": 1,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "payments": [
+        {
+          "from": "b",
+          "to": "a",
+          "amountBase": -0.125
+        }
+      ]
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 1.12,
+        "totalShare": 0.5,
+        "balance": 0.62
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 0.62,
+        "balance": -0.62
+      }
+    ],
+    "settlements": [
+      {
+        "from": "b",
+        "to": "a",
+        "amount": 0.62
+      }
+    ],
+    "shares": [
+      {
+        "a": 0.5,
+        "b": 0.5
+      }
+    ]
+  },
+  {
+    "name": "a tiny amount",
+    "trip": {
+      "members": [
+        "a",
+        "b",
+        "c"
+      ],
+      "expenses": [
+        {
+          "amountBase": 0.01,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 0.01,
+        "totalShare": 0.01,
+        "balance": 0
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 0,
+        "balance": 0
+      },
+      {
+        "memberId": "c",
+        "totalPaid": 0,
+        "totalShare": 0,
+        "balance": 0
+      }
+    ],
+    "settlements": [],
+    "shares": [
+      {
+        "a": 0.01,
+        "b": 0,
+        "c": 0
+      }
+    ]
+  },
+  {
+    "name": "nothing at all",
+    "trip": {
+      "members": [
+        "a",
+        "b"
+      ],
+      "expenses": [
+        {
+          "amountBase": 0.004,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 0,
+        "totalShare": 0,
+        "balance": 0
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 0,
+        "balance": 0
+      }
+    ],
+    "settlements": [],
+    "shares": [
+      {
+        "a": 0,
+        "b": 0
+      }
+    ]
+  },
+  {
+    "name": "the largest amount",
+    "trip": {
+      "members": [
+        "a",
+        "b",
+        "c"
+      ],
+      "expenses": [
+        {
+          "amountBase": 999999999.99,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 999999999.99,
+        "totalShare": 333333333.33,
+        "balance": 666666666.66
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 333333333.33,
+        "balance": -333333333.33
+      },
+      {
+        "memberId": "c",
+        "totalPaid": 0,
+        "totalShare": 333333333.33,
+        "balance": -333333333.33
+      }
+    ],
+    "settlements": [
+      {
+        "from": "b",
+        "to": "a",
+        "amount": 333333333.33
+      },
+      {
+        "from": "c",
+        "to": "a",
+        "amount": 333333333.33
+      }
+    ],
+    "shares": [
+      {
+        "a": 333333333.33,
+        "b": 333333333.33,
+        "c": 333333333.33
+      }
+    ]
+  },
+  {
+    "name": "the same member twice in a split",
+    "trip": {
+      "members": [
+        "a",
+        "b"
+      ],
+      "expenses": [
+        {
+          "amountBase": 10,
+          "paidBy": "a",
+          "splitAmong": [
+            "a",
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "a",
+        "totalPaid": 10,
+        "totalShare": 3.34,
+        "balance": 6.66
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 3.33,
+        "balance": -3.33
+      }
+    ],
+    "settlements": [
+      {
+        "from": "b",
+        "to": "a",
+        "amount": 3.33
+      }
+    ],
+    "shares": [
+      {
+        "a": 3.34,
+        "b": 3.33
+      }
+    ]
+  },
+  {
+    "name": "equal credits break ties by id",
+    "trip": {
+      "members": [
+        "d",
+        "c",
+        "b",
+        "a"
+      ],
+      "expenses": [
+        {
+          "amountBase": 40,
+          "paidBy": "d",
+          "splitAmong": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ]
+        },
+        {
+          "amountBase": 40,
+          "paidBy": "c",
+          "splitAmong": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "d",
+        "totalPaid": 40,
+        "totalShare": 20,
+        "balance": 20
+      },
+      {
+        "memberId": "c",
+        "totalPaid": 40,
+        "totalShare": 20,
+        "balance": 20
+      },
+      {
+        "memberId": "b",
+        "totalPaid": 0,
+        "totalShare": 20,
+        "balance": -20
+      },
+      {
+        "memberId": "a",
+        "totalPaid": 0,
+        "totalShare": 20,
+        "balance": -20
+      }
+    ],
+    "settlements": [
+      {
+        "from": "a",
+        "to": "c",
+        "amount": 20
+      },
+      {
+        "from": "b",
+        "to": "d",
+        "amount": 20
+      }
+    ],
+    "shares": [
+      {
+        "a": 10,
+        "b": 10,
+        "c": 10,
+        "d": 10
+      },
+      {
+        "a": 10,
+        "b": 10,
+        "c": 10,
+        "d": 10
+      }
+    ]
+  },
+  {
+    "name": "hex ids, digits before letters",
+    "trip": {
+      "members": [
+        "f0aa0000000000000000000000000001",
+        "0faa0000000000000000000000000002",
+        "9baa0000000000000000000000000003"
+      ],
+      "expenses": [
+        {
+          "amountBase": 30,
+          "paidBy": "f0aa0000000000000000000000000001",
+          "splitAmong": [
+            "f0aa0000000000000000000000000001",
+            "0faa0000000000000000000000000002",
+            "9baa0000000000000000000000000003"
+          ]
+        },
+        {
+          "amountBase": 30,
+          "paidBy": "0faa0000000000000000000000000002",
+          "splitAmong": [
+            "f0aa0000000000000000000000000001",
+            "0faa0000000000000000000000000002",
+            "9baa0000000000000000000000000003"
+          ]
+        }
+      ],
+      "payments": []
+    },
+    "balances": [
+      {
+        "memberId": "f0aa0000000000000000000000000001",
+        "totalPaid": 30,
+        "totalShare": 20,
+        "balance": 10
+      },
+      {
+        "memberId": "0faa0000000000000000000000000002",
+        "totalPaid": 30,
+        "totalShare": 20,
+        "balance": 10
+      },
+      {
+        "memberId": "9baa0000000000000000000000000003",
+        "totalPaid": 0,
+        "totalShare": 20,
+        "balance": -20
+      }
+    ],
+    "settlements": [
+      {
+        "from": "9baa0000000000000000000000000003",
+        "to": "0faa0000000000000000000000000002",
+        "amount": 10
+      },
+      {
+        "from": "9baa0000000000000000000000000003",
+        "to": "f0aa0000000000000000000000000001",
+        "amount": 10
+      }
+    ],
+    "shares": [
+      {
+        "f0aa0000000000000000000000000001": 10,
+        "0faa0000000000000000000000000002": 10,
+        "9baa0000000000000000000000000003": 10
+      },
+      {
+        "f0aa0000000000000000000000000001": 10,
+        "0faa0000000000000000000000000002": 10,
+        "9baa0000000000000000000000000003": 10
+      }
+    ]
+  },
+  {
+    "name": "a busy trip",
+    "trip": {
+      "members": [
+        "ana",
+        "bea",
+        "cris",
+        "dani"
+      ],
+      "expenses": [
+        {
+          "amountBase": 123.45,
+          "paidBy": "ana",
+          "splitAmong": [
+            "ana",
+            "bea",
+            "cris",
+            "dani"
+          ]
+        },
+        {
+          "amountBase": 67.8,
+          "paidBy": "bea",
+          "splitAmong": [
+            "ana",
+            "bea"
+          ],
+          "splitShares": {
+            "ana": 1,
+            "bea": 2
+          }
+        },
+        {
+          "amountBase": 15.33,
+          "paidBy": "cris",
+          "splitAmong": [
+            "bea",
+            "cris",
+            "dani"
+          ]
+        },
+        {
+          "amountBase": 200,
+          "paidBy": "dani",
+          "splitAmong": [
+            "ana",
+            "bea",
+            "cris",
+            "dani"
+          ],
+          "splitShares": {
+            "ana": 1,
+            "bea": 1,
+            "cris": 1,
+            "dani": 0.5
+          }
+        },
+        {
+          "amountBase": 9.99,
+          "paidBy": "ana",
+          "splitAmong": [
+            "dani"
+          ]
+        }
+      ],
+      "payments": [
+        {
+          "from": "bea",
+          "to": "ana",
+          "amountBase": 20
+        },
+        {
+          "from": "cris",
+          "to": "dani",
+          "amountBase": 33.33
+        }
+      ]
+    },
+    "balances": [
+      {
+        "memberId": "ana",
+        "totalPaid": 113.44,
+        "totalShare": 110.62,
+        "balance": 2.82
+      },
+      {
+        "memberId": "bea",
+        "totalPaid": 67.8,
+        "totalShare": 118.31,
+        "balance": -50.51
+      },
+      {
+        "memberId": "cris",
+        "totalPaid": 15.33,
+        "totalShare": 59.78,
+        "balance": -44.45
+      },
+      {
+        "memberId": "dani",
+        "totalPaid": 166.67,
+        "totalShare": 74.53,
+        "balance": 92.14
+      }
+    ],
+    "settlements": [
+      {
+        "from": "bea",
+        "to": "dani",
+        "amount": 50.51
+      },
+      {
+        "from": "cris",
+        "to": "dani",
+        "amount": 41.63
+      },
+      {
+        "from": "cris",
+        "to": "ana",
+        "amount": 2.82
+      }
+    ],
+    "shares": [
+      {
+        "ana": 30.87,
+        "bea": 30.86,
+        "cris": 30.86,
+        "dani": 30.86
+      },
+      {
+        "ana": 22.6,
+        "bea": 45.2
+      },
+      {
+        "bea": 5.11,
+        "cris": 5.11,
+        "dani": 5.11
+      },
+      {
+        "ana": 57.15,
+        "bea": 57.14,
+        "cris": 57.14,
+        "dani": 28.57
+      },
+      {
+        "dani": 9.99
+      }
+    ]
+  }
+]
