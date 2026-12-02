@@ -123,9 +123,10 @@ func TestRoutingLikeNext(t *testing.T) {
 		c.header.Get("X-Frame-Options") != "DENY" {
 		t.Errorf("api headers: %v", c.header)
 	}
+	// The route is registered and reaches its handler: a malformed id is Node's 400.
 	c = do(t, ts, "GET", "/api/trips/abc", "", nil)
-	if c.status != 501 || c.body != `{"error":"not implemented","code":"not_implemented"}` {
-		t.Errorf("stub: %d %s", c.status, c.body)
+	if c.status != 400 || c.body != `{"error":"That trip ID is not valid","code":"bad_trip_id"}` {
+		t.Errorf("trips route: %d %s", c.status, c.body)
 	}
 }
 
