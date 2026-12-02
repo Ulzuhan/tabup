@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-02 — Every release is tested against the one it replaces
+
+- `/healthz` answers 200 only when the database does. The container
+  `HEALTHCHECK` uses it instead of `/login`, which answered 307 without opening
+  the database.
+- Before a release is published, its exact image is run against the previous
+  release on amd64 and arm64: previous → candidate → previous over one
+  synthetic SQLite database. The release is not published if that fails.
+- The image names the release it was tested against in
+  `io.kaicorp.tabup.rollback-image`, and `release/deploy.json` says whether the
+  KaiCorp host may deploy it by itself. Any change under `src/db/` makes it a
+  manual release.
+- The first such release returns to the signed `main` build the host runs today
+  (`sha-29f7268`), pinned in `release/rollback.json`, because no earlier release
+  has an arm64 image.
+
 ## 2026-09-14 — Rebuild for two Debian security fixes
 
 - No application change. The weekly scan of what is running found two fixable

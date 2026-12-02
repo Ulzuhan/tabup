@@ -33,10 +33,14 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Lint
-        run: npx eslint src scripts
+        run: npx eslint src scripts deploy
 
       - name: Runtime Zod release guard
         run: node --test scripts/test-runtime-zod.mjs
+
+      # The rollback pair and CD lane resolver, with synthetic runs and attestations.
+      - name: Rollback pair resolver
+        run: python3 -m unittest discover -s scripts/tests -v
 
       - name: Build
         run: npm run build

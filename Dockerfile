@@ -24,7 +24,7 @@ RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
 COPY --from=build --chown=tabup:tabup /app/.next/standalone ./
 USER tabup
 EXPOSE 3457
-# Sin seguir redirecciones: /login responde 200 con cuentas propias y redirige al
-# proveedor con OIDC; ambos son "vivo". Solo un 5xx (o no responder) es estar caído.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:3457/login',{redirect:'manual'}).then(r=>{if(r.status>=500)process.exit(1)}).catch(()=>process.exit(1))"]
+# /healthz responde 200 solo si la base contesta. /login daba 307 sin tocarla, así
+# que un servidor que no podía abrir su fichero también parecía vivo.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:3457/healthz',{redirect:'manual'}).then(r=>{if(r.status!==200)process.exit(1)}).catch(()=>process.exit(1))"]
 CMD ["node", "server.js"]
