@@ -1,6 +1,6 @@
 # The interface is built with Node; only the Go binary reaches the runtime.
 
-FROM node:24-alpine AS assets
+FROM node:26-alpine AS assets
 WORKDIR /app
 COPY package*.json ./
 # Vite, Tailwind and TypeScript are dev dependencies, so the full install. Without
