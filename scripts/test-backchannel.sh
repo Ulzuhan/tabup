@@ -18,11 +18,11 @@ set -m
 
 cd "$(dirname "$0")/.."
 
-# El servidor: por defecto el artefacto standalone de Node; con TABUP_SERVER_CMD,
+# El servidor: por defecto el binario Go (`go build -o build/tabup ./cmd/tabup`); con TABUP_SERVER_CMD,
 # cualquier otro que lea las mismas variables (HOSTNAME, PORT, TABUP_*), p. ej. el
 # binario Go: TABUP_SERVER_CMD=./build/tabup
 # Ruta relativa a la raíz del repositorio, o absoluta. Las aserciones no cambian.
-SERVER_CMD="${TABUP_SERVER_CMD:-node .next/standalone/server.js}"
+SERVER_CMD="${TABUP_SERVER_CMD:-./build/tabup}"
 
 PORT="${PORT:-3992}"
 export BASE="http://127.0.0.1:$PORT"

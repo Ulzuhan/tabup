@@ -157,4 +157,17 @@ creates; how to regenerate it is at the top of `internal/db/schema_test.go`.
 | Secure cookie | standalone forces `NODE_ENV=production` | only with `NODE_ENV=production` | the image sets it, as today |
 | CSP in development | `'unsafe-eval'` with `next dev` | never | nothing evaluates code |
 | Concurrent scrypt | libuv's 4 threads | semaphore of 4 (32 MiB each) | same bound, made explicit |
+| Receipt formats | anything sharp decodes | JPEG, PNG, GIF, WebP, TIFF; AVIF and SVG refused | pure Go, no libvips (plan D4) |
+| Receipt decode budget | up to 268 MP | 256 MiB shared; larger is `not_an_image` | memory on an 8 GiB host |
+| Re-encoded receipt size | mozjpeg | ~35 % larger, still below the originals | stdlib-based encoder |
+| Recurring dates | V8's free-text `Date.parse` | ISO, ms, numeric Y-M-D and M/D/Y | no V8 parser in Go |
+| `/api/join` with a non-string token | 500 | 404 | Node threw |
+| An array used as an id in a body | threw (500) | not found | |
+| Push endpoints | Node's checks | also refuses hosts ending in a number or non-ASCII, private IPs; 30 s timeout | |
+| OIDC provider responses | unbounded | 1 MiB | |
+| Non-string `name` from userinfo | failed the sign-in for a new account | treated as absent | |
+| JWKS keys | any | RSA only | the provider signs RS256 |
+| No-JS join form | `GET` | `method="post"`, so a password never lands in the URL | |
+| `/trip/{id}/print` | server-rendered | drawn in the browser from `GET /api/trips/{id}`; access checked in Go | |
+| Time zone | host's | the image sets `TZ=UTC` (built with `timetzdata`) | `isoDay` was implicit |
 | `U+2028`/`U+2029` in JSON strings | raw | ` `/` ` | encoding/json; same value once parsed |

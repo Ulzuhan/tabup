@@ -177,7 +177,7 @@ class PersistenceDiffTests(unittest.TestCase):
                                     subprocess.CompletedProcess([], 0, "src/db/index.ts\n", "")])
         with patch.object(baseline.subprocess, "run", side_effect=fake):
             self.assertEqual(baseline.changed_persistence("c" * 40), ["src/db/index.ts"])
-        self.assertEqual(calls[-1][-3:], ["HEAD", "--", "src/db/"])
+        self.assertEqual(calls[-1][-4:], ["HEAD", "--", "internal/db/", "src/db/"])
         self.assertNotIn("fetch", [arg for call in calls for arg in call])
 
     def test_missing_source_is_fetched_and_failures_are_closed(self):

@@ -21,10 +21,10 @@ var securityHeaders = [][2]string{
 	{"Permissions-Policy", "camera=(self), geolocation=(), microphone=(), payment=(), usb=()"},
 }
 
-// cspExcluded is the matcher of src/proxy.ts, inverted: the paths that get no
-// Content-Security-Policy. path-to-regexp matches case-insensitively.
+// cspExcluded is the matcher of the old src/proxy.ts, inverted: the paths that get
+// no Content-Security-Policy. Vite's /assets/ took the place of /_next/static/.
 var cspExcluded = regexp.MustCompile(
-	`(?i)^/(?:api|_next/static|_next/image|favicon.ico|.*\.(?:png|jpg|jpeg|gif|webp|svg|ico|woff2?)$)`)
+	`(?i)^/(?:api|assets/|favicon.ico|.*\.(?:png|jpg|jpeg|gif|webp|svg|ico|woff2?)$)`)
 
 type nonceKey struct{}
 
