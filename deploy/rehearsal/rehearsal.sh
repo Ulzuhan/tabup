@@ -106,7 +106,8 @@ stage(){
     sleep 1
   done
   [[ $ready == y ]] || { docker logs "$cid" 2>&1 | tail -n 40 >&2; die "not ready at $name"; }
-  timeout 120s helper node /fixture/fixture.mjs "$name" || { docker logs "$cid" 2>&1 | tail -n 40 >&2; die "stage $name"; }
+  # The time limit runs inside the helper (busybox timeout): `helper` is a shell function.
+  helper timeout 120 node /fixture/fixture.mjs "$name" || { docker logs "$cid" 2>&1 | tail -n 40 >&2; die "stage $name"; }
   docker stop --time 30 "$cid" >/dev/null
   local stopped
   stopped=$(docker inspect "$cid" --format '{{.State.Running}} {{.State.OOMKilled}} {{.State.ExitCode}}')
