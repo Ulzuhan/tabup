@@ -79,7 +79,7 @@ func serve() error {
 	// internal/httpapi/deps.go.
 	deps := httpapi.Deps{
 		// trips: invitation tokens (store.readInvite / redeemInvite)
-		Invites: httpapi.NoInvites{},
+		Invites: httpapi.NewInvites(sqlDB),
 
 		// integrations: exchange rates (rates.convertTo)
 		Rates: httpapi.NoRates{},
