@@ -82,13 +82,13 @@ func serve() error {
 		Invites: httpapi.NoInvites{},
 
 		// integrations: exchange rates (rates.convertTo)
-		Rates: httpapi.NoRates{},
+		Rates: httpapi.NewRates(cfg, logger),
 
 		// integrations: push notifications (push.notify)
-		Notifier: httpapi.NoNotifier{},
+		Notifier: httpapi.NewNotifier(cfg, sqlDB, logger),
 
 		// integrations: receipt photos (receipts.deleteReceipt)
-		Receipts: httpapi.NoReceipts{},
+		Receipts: httpapi.NewReceipts(cfg),
 
 		// identity: the provider's end-session URL (oidc.endSessionUrl)
 		SessionEnder: httpapi.NoSessionEnder{},

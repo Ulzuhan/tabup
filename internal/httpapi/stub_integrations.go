@@ -6,58 +6,131 @@ package httpapi
 // (src/lib/recurring.ts, /api/recurring and its export) and housekeeping
 // (src/lib/housekeeping.ts).
 //
-// Besides the routes, this domain provides the Rates, Notifier and Receipts
-// implementations of deps.go (wired in cmd/tabup/main.go).
+// Besides the routes (integrations_*.go), this domain provides the Rates,
+// Notifier and Receipts implementations of deps.go (NewRates, NewNotifier,
+// NewReceipts, wired in cmd/tabup/main.go).
 
 import (
 	"context"
-	"net/http"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	"github.com/Ulzuhan/tabup/internal/config"
+	"github.com/Ulzuhan/tabup/internal/housekeeping"
+	"github.com/Ulzuhan/tabup/internal/push"
+	"github.com/Ulzuhan/tabup/internal/rates"
+	"github.com/Ulzuhan/tabup/internal/receipts"
 )
 
 // integrationsState is the integrations domain's state on the Server.
-type integrationsState struct{}
+type integrationsState struct {
+	// rates is the service behind deps.Rates; nil when that is not ours
+	// (NoRates), and then /api/rates has no table either.
+	rates *rates.Service
+	// push stores subscriptions; it is the service behind deps.Notifier when
+	// that is ours, so shutdown drains the deliveries it started.
+	push *push.Service
+	// receipts stores, serves and reads photos.
+	receipts *receipts.Store
+}
 
 // initIntegrations runs once in New, before any route is served.
-func (s *Server) initIntegrations() error { return nil }
+func (s *Server) initIntegrations() error {
+	if r, ok := s.deps.Rates.(*ratesDep); ok {
+		s.integrations.rates = r.svc
+	}
+	if n, ok := s.deps.Notifier.(*notifierDep); ok {
+		s.integrations.push = n.svc
+	} else {
+		s.integrations.push = push.New(s.db, push.Options{Subject: s.cfg.PushSubject, Logger: s.logger})
+	}
+	s.integrations.receipts = receipts.New(receipts.Options{
+		Dir:        s.cfg.ReceiptsDir,
+		OllamaURL:  s.cfg.OllamaURL,
+		OCRModel:   s.cfg.OCRModel,
+		OCRTimeout: s.cfg.OCRTimeout,
+		LogError:   s.errors.Record,
+	})
+	return nil
+}
 
 // StartBackground starts the periodic work (startHousekeeping: one sweep at
 // start, then every six hours) and returns a channel that is closed once it
 // has all stopped after ctx is cancelled. main.go calls it after New and
 // waits on it during shutdown, before closing the database.
+//
+// Push deliveries still in flight at that point are given a moment and then
+// cut: a notification nobody got is better than a write to a closed database.
 func (s *Server) StartBackground(ctx context.Context) Background {
-	_ = ctx
-	return closedBackground()
+	done := make(chan struct{})
+	sweeper := &housekeeping.Sweeper{
+		DB:          s.db,
+		ReceiptsDir: s.cfg.ReceiptsDir,
+		Logger:      s.logger,
+		LogError:    s.errors.Record,
+	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		sweeper.Run(ctx)
+	}()
+	go func() {
+		wg.Wait()
+		s.integrations.push.Drain(500 * time.Millisecond)
+		close(done)
+	}()
+	return done
 }
 
-// GET /api/rates
-func (s *Server) rates(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+// ─── Implementations of deps.go ─────────────────────────────────────
 
-// GET /api/push
-func (s *Server) pushStatus(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+// ratesDep is Rates on top of src/lib/rates.ts's port.
+type ratesDep struct{ svc *rates.Service }
 
-// POST /api/push
-func (s *Server) pushSubscribe(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+// NewRates is the Rates of the real server: Frankfurter, the cache file in
+// TABUP_DATA_DIR, TABUP_RATE_TIMEOUT.
+func NewRates(cfg config.Config, logger *log.Logger) Rates {
+	return &ratesDep{rates.New(rates.Options{Dir: cfg.DataDir, Timeout: cfg.RateTimeout, Logger: logger})}
+}
 
-// DELETE /api/push
-func (s *Server) pushUnsubscribe(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+func (d *ratesDep) Convert(ctx context.Context, amount float64, from, to string, on int64) (Conversion, error) {
+	c, err := d.svc.Convert(ctx, amount, from, to, on)
+	if errors.Is(err, rates.ErrNoRate) {
+		return Conversion{}, fmt.Errorf("%w for %s → %s", ErrNoRate, from, to)
+	}
+	if err != nil {
+		return Conversion{}, err
+	}
+	return Conversion{Amount: c.Amount, RateUsed: c.RateUsed}, nil
+}
 
-// POST /api/trips/{id}/receipt (needs isSameOriginMutation)
-func (s *Server) uploadReceipt(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+// notifierDep is Notifier on top of src/lib/push.ts's port.
+type notifierDep struct{ svc *push.Service }
 
-// GET /api/trips/{id}/receipt
-func (s *Server) getReceipt(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+// NewNotifier is the Notifier of the real server: Web Push with the VAPID
+// pair kept in app_settings, TABUP_PUSH_SUBJECT.
+func NewNotifier(cfg config.Config, sqlDB *sql.DB, logger *log.Logger) Notifier {
+	return &notifierDep{push.New(sqlDB, push.Options{Subject: cfg.PushSubject, Logger: logger})}
+}
 
-// GET /api/recurring
-func (s *Server) listRecurring(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+func (d *notifierDep) Notify(userIDs []string, n Notification) {
+	d.svc.Notify(userIDs, push.Notification(n))
+}
 
-// POST /api/recurring
-func (s *Server) addRecurring(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+// receiptsDep is Receipts on top of src/lib/receipts.ts's port.
+type receiptsDep struct{ store *receipts.Store }
 
-// PATCH /api/recurring
-func (s *Server) updateRecurring(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+// NewReceipts is the Receipts of the real server: photos under
+// TABUP_DATA_DIR/receipts.
+func NewReceipts(cfg config.Config) Receipts {
+	return &receiptsDep{receipts.New(receipts.Options{Dir: cfg.ReceiptsDir})}
+}
 
-// DELETE /api/recurring
-func (s *Server) deleteRecurring(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
-
-// GET /api/recurring/export
-func (s *Server) exportRecurring(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+func (d *receiptsDep) Delete(ctx context.Context, tripID, filename string) error {
+	return d.store.Delete(ctx, tripID, filename)
+}

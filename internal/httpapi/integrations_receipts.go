@@ -1,0 +1,153 @@
+package httpapi
+
+import (
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+
+	"github.com/Ulzuhan/tabup/internal/apierr"
+	"github.com/Ulzuhan/tabup/internal/jsstr"
+	"github.com/Ulzuhan/tabup/internal/receipts"
+)
+
+// receiptUploadSlack is room for the multipart framing around a photo of the
+// maximum size; the photo itself is still held to MaxUploadBytes.
+const receiptUploadSlack = 1 << 20
+
+// receiptUploadBody is the body of POST /api/trips/{id}/receipt.
+type receiptUploadBody struct {
+	Receipt string `json:"receipt"`
+	Bytes   int    `json:"bytes"`
+	// Fields is null when reading is off, the model was slow, absent or
+	// unsure: the form stays as it was.
+	Fields *receipts.Reading `json:"fields"`
+}
+
+// errPhotoTooLarge is a photo over MaxUploadBytes.
+var errPhotoTooLarge = errors.New("photo too large")
+
+// readReceiptPhoto is `(await request.formData()).get("photo")` as a File: the
+// first entry named photo, which must be a file. The whole body is read, as
+// formData() did, so a malformed body is refused even after the photo.
+func readReceiptPhoto(r *http.Request) ([]byte, error) {
+	mr, err := r.MultipartReader()
+	if err != nil {
+		return nil, err
+	}
+	var photo []byte
+	found, isFile := false, false
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !found && part.FormName() == "photo" {
+			found = true
+			_, params, _ := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+			_, isFile = params["filename"]
+			photo, err = io.ReadAll(io.LimitReader(part, receipts.MaxUploadBytes+1))
+			if err != nil {
+				return nil, err
+			}
+			if len(photo) > receipts.MaxUploadBytes {
+				return nil, errPhotoTooLarge
+			}
+			continue
+		}
+		if _, err := io.Copy(io.Discard, part); err != nil {
+			return nil, err
+		}
+	}
+	if !found || !isFile {
+		return nil, errors.New("no photo in the form")
+	}
+	return photo, nil
+}
+
+// POST /api/trips/{id}/receipt (src/app/api/trips/[id]/receipt/route.ts):
+// stores the photo, re-encoded, and returns what the model read from it so
+// the form can fill itself in one round trip. The expense does not exist
+// yet; it carries the returned filename when it is created.
+func (s *Server) uploadReceipt(w http.ResponseWriter, r *http.Request) {
+	if !s.isSameOriginMutation(r) {
+		fail(w, apierr.CrossOrigin, http.StatusForbidden)
+		return
+	}
+	id := r.PathValue("id")
+	if _, ok := s.authorizeTrip(w, r, id, NeedWrite); !ok {
+		return
+	}
+	if raw := r.Header.Get("Content-Length"); raw != "" && jsstr.Number(raw) > receipts.MaxUploadBytes {
+		fail(w, apierr.PhotoTooLarge, http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, receipts.MaxUploadBytes+receiptUploadSlack)
+	photo, err := readReceiptPhoto(r)
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.Is(err, errPhotoTooLarge) || errors.As(err, &tooBig) {
+			fail(w, apierr.PhotoTooLarge, http.StatusRequestEntityTooLarge)
+			return
+		}
+		fail(w, apierr.NotAnImage, http.StatusBadRequest)
+		return
+	}
+
+	stored, err := s.integrations.receipts.Save(r.Context(), id, photo)
+	switch {
+	case errors.Is(err, receipts.ErrNotAnImage):
+		fail(w, apierr.NotAnImage, http.StatusBadRequest)
+		return
+	case errors.Is(err, receipts.ErrWrite):
+		s.logger.Printf("[tabup] %s %s: %v", r.Method, r.URL.Path, err)
+		fail(w, apierr.NotAnImage, http.StatusBadRequest)
+		return
+	case err != nil:
+		s.internalError(w, r, err)
+		return
+	}
+
+	// The model gets the stripped copy, never the upload.
+	var fields *receipts.Reading
+	if r.URL.Query().Get("scan") != "false" {
+		fields = s.integrations.receipts.ReadFields(r.Context(), stored.Sanitised)
+	}
+	writeJSON(w, http.StatusOK, receiptUploadBody{Receipt: stored.Filename, Bytes: len(stored.Sanitised), Fields: fields})
+}
+
+// GET /api/trips/{id}/receipt?file=: a stored photo, behind the same access
+// rules as the trip. Immutable because the name is random and the content
+// never changes; private because a shared cache must not hand someone
+// else's receipt to a stranger.
+func (s *Server) getReceipt(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := s.authorizeTrip(w, r, id, NeedRead); !ok {
+		return
+	}
+	filename := r.URL.Query().Get("file")
+	if filename == "" {
+		fail(w, apierr.NoFile, http.StatusBadRequest)
+		return
+	}
+	image, err := s.integrations.receipts.Read(id, filename)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	if image == nil {
+		fail(w, apierr.NotFound, http.StatusNotFound)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "image/jpeg")
+	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	h.Set("Content-Length", strconv.Itoa(len(image)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(image)
+}
