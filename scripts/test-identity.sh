@@ -39,8 +39,8 @@ server_pid=""
 
 stop() {
   [ -n "$server_pid" ] || return 0
-  # El grupo entero: el servidor standalone deja un trabajador que se queda con el
-  # puerto si solo se mata al padre. Es la misma lección que run-suites.sh.
+  # El grupo entero: si TABUP_SERVER_CMD es un envoltorio, un hijo suyo se quedaría con
+  # el puerto si solo se mata al padre. Es la misma lección que run-suites.sh.
   kill -- -"$server_pid" 2>/dev/null || kill "$server_pid" 2>/dev/null
   wait "$server_pid" 2>/dev/null
   server_pid=""
@@ -71,8 +71,7 @@ start() {
     [ "$1" = provider ] && enroll="$ENROLL"
   fi
 
-  # El artefacto standalone, que es el que corre en producción — no `next start`, que
-  # sirve `.next` y es otro programa. Toma HOSTNAME y PORT del entorno.
+  # El binario que corre en producción. Toma HOSTNAME y PORT del entorno.
   TABUP_DB="$DB" TABUP_DATA_DIR="$WORK" TABUP_REGISTRATION=open \
     TABUP_OIDC_CLIENT_ID="$oidc_id" TABUP_OIDC_CLIENT_SECRET="$oidc_secret" \
     TABUP_OIDC_ISSUER="$oidc_issuer" TABUP_OIDC_REDIRECT_URI="$oidc_redirect" \

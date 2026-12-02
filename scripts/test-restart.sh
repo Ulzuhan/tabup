@@ -27,11 +27,11 @@ SERVER_PID=""
 
 # Killed by who is holding the port, plus the process that was started here.
 #
-# Not by name and not by working directory: `npx next dev` becomes several processes and
-# renames itself to "next-server" along the way, so there is nothing stable to match on —
-# and any pattern loose enough to catch it also catches the node process running this
-# very test, which kills the suite instead of the server. The listener on the port is
-# unambiguous, and it is never this script.
+# Not by name and not by working directory: a server started through a wrapper is several
+# processes with names of their own (the Next server this was written for renamed itself to
+# "next-server"), and any pattern loose enough to catch them also catches the node process
+# running this very test, which kills the suite instead of the server. The listener on the
+# port is unambiguous, and it is never this script.
 listening_pids() {
   if command -v lsof >/dev/null 2>&1; then
     lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true

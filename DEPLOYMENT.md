@@ -32,37 +32,28 @@ location / {
 
 ## systemd
 
-Instala el standalone en `/opt/tabup` (el `postbuild` ya deja dentro `public` y `.next/static`). Crea el usuario `tabup`, `/var/lib/tabup` con modo `0700` y `/etc/tabup.env` con modo `0600`. Copia `deploy/tabup.service`, `systemctl daemon-reload` y habilita la unidad. El servidor debe tener Node en `/usr/bin/node` o debe ajustarse esa ruta.
+TabUp es un único binario Go con la interfaz dentro: no hay Node en el servidor. Compílalo (`npm ci && npm run build`, que deja la interfaz en `internal/web/dist`, y después `CGO_ENABLED=0 go build -trimpath -o tabup ./cmd/tabup`) e instálalo en `/usr/local/bin/tabup`. Crea el usuario `tabup`, `/var/lib/tabup` con modo `0700` y `/etc/tabup.env` con modo `0600`. Copia `deploy/tabup.service`, `systemctl daemon-reload` y habilita la unidad.
 
 ## Datos y backups
 
-La base guarda cuentas, viajes, gastos y sesiones; los recibos viven como ficheros bajo `TABUP_DATA_DIR/receipts/`, nunca en la base. Las fotos se re-codifican con sharp al subirse, lo que además elimina EXIF y GPS antes de guardarlas.
+La base guarda cuentas, viajes, gastos y sesiones; los recibos viven como ficheros bajo `TABUP_DATA_DIR/receipts/`, nunca en la base. Las fotos se re-codifican al subirse, lo que además elimina EXIF y GPS antes de guardarlas.
 
-No copies sólo `tabup.db` mientras el servicio escribe en modo WAL: usa `sqlite3 /var/lib/tabup/tabup.db '.backup /ruta/backup.db'` y llévate también `receipts/`. `scripts/backup-db.mjs` hace ambas cosas y rota copias (`TABUP_BACKUP_DIR`, `TABUP_BACKUP_KEEP`, `TABUP_BACKUP_REMOTE`).
+No copies sólo `tabup.db` mientras el servicio escribe en modo WAL. `tabup backup-db [directorio]` toma una instantánea con la API de copia de SQLite, la verifica con `integrity_check` antes de rotar nada, la comprime, retira las fotos sin gasto de más de un día (lo que el servidor ya hace a las seis horas), archiva también `receipts/` y rota copias (`TABUP_BACKUP_DIR`, por defecto `~/backups/tabup`; `TABUP_BACKUP_KEEP`, 14; `TABUP_BACKUP_REMOTE`, un destino de `rsync`). Todo lo que escribe es legible sólo por su dueño. Lee `TABUP_DB` y `TABUP_DATA_DIR` como el servidor, así que con systemd:
+
+```sh
+sudo -u tabup env TABUP_DB=/var/lib/tabup/tabup.db TABUP_DATA_DIR=/var/lib/tabup \
+  tabup backup-db /var/backups/tabup
+```
+
+En el contenedor, el binario es el mismo (`docker compose exec tabup tabup backup-db /data/backups`); el usuario no tiene `HOME`, así que el directorio se indica siempre, y `rsync` no está en la imagen.
+
+`tabup reset-password --list` lista las cuentas y `tabup reset-password <correo> [contraseña]` pone una nueva (generada e impresa una vez si no se da) y cierra todas sus sesiones. Con proveedor de identidad no sirve: esas cuentas no tienen contraseña aquí, y lo dice.
 
 ## Antes de desplegar
 
-`npm ci`, `npm run lint`, `npx tsc --noEmit`, `npm run build`, `./scripts/run-suites.sh`, `npm run test:identity`, `npm audit --omit=dev`, `docker compose config -q`.
+`npm ci`, `npm run lint`, `npm run typecheck`, `npm run build`, `go vet ./...`, `go test -race ./...`, `go build -o build/tabup ./cmd/tabup`, `./scripts/run-suites.sh`, `npm run test:identity`, `npm run test:backchannel`, `npm run test:restart`, `docker compose config -q`.
 
 `test:identity` va aparte porque es la única suite que necesita el proveedor configurado: si despliegas con OIDC, es la que comprueba lo que cambia por tenerlo.
-
-### Comprobación de Zod integrado en Next.js antes de publicar
-
-La alerta #43 / [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
-no se puede cerrar actualizando sólo el lockfile: el runtime standalone incluye
-la copia compilada por Next. El workflow comprueba los bytes del contenedor
-exacto de cada arquitectura (por digest) antes de crear el índice etiquetado y
-atestado. Esto es adicional al escaneo Trivy, no un sustituto.
-
-No incorporar exclusiones, borrar la carpeta compilada, ni cambiar el
-identificador sin comprobar una corrección de Next soportada. Para desbloquear
-un tag: comprobar el tarball oficial con integridad npm y evidencia de la
-corrección/retirada; revisar la copia realmente empaquetada en ambas
-arquitecturas; registrar esa revisión y el valor exacto en
-`scripts/verify-runtime-zod.mjs`; ejecutar compilación y pruebas de arranque,
-login, cuentas/grupos, gastos y recibos en imágenes nativas. Si Next cambia la
-ubicación o estructura, revisar primero el verificador antes de aceptar la
-ausencia. Un bloqueo no etiqueta una nueva release y no cambia producción.
 
 ### Prueba de vuelta y carril del CD de KaiCorp
 
@@ -76,8 +67,8 @@ está en [`release/README.md`](release/README.md).
   una misma base SQLite sintética, en amd64 y arm64, antes de crear el índice.
 - La etiqueta `io.kaicorp.tabup.rollback-image` nombra la anterior. El host solo
   despliega solo si coincide con lo que corre.
-- `release/deploy.json` decide el carril: cualquier cambio en `src/db/` obliga a
-  `manual`.
+- `release/deploy.json` decide el carril: cualquier cambio en `internal/db/`
+  obliga a `manual`.
 
 El contenedor responde en `/healthz` con 200 solo si la base contesta. Lo usan
 el `HEALTHCHECK` y las sondas del CD.

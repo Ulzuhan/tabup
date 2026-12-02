@@ -39,7 +39,7 @@ yarn-error.log*
 *.tsbuildinfo
 
 # TabUp data (never commit user data!)
-# .splittrip-data is the pre-SQLite layout that scripts/migrate-json.mjs imports from.
+# .splittrip-data is the pre-SQLite layout (its importer was removed in 0.8.1).
 .splittrip-data/
 # SQLite database and cached rates
 data/

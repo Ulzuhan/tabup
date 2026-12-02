@@ -32,21 +32,6 @@
   ],
   "exclude": [
     "node_modules",
-    "scripts",
-    "src/db",
-    "src/i18n/server.ts",
-    "src/lib/api-error.ts",
-    "src/lib/auth.ts",
-    "src/lib/authorize.ts",
-    "src/lib/backchannel.ts",
-    "src/lib/body.ts",
-    "src/lib/errors.ts",
-    "src/lib/housekeeping.ts",
-    "src/lib/oidc.ts",
-    "src/lib/push.ts",
-    "src/lib/rates.ts",
-    "src/lib/receipts.ts",
-    "src/lib/request-origin.ts",
-    "src/lib/store.ts"
+    "scripts"
   ]
 }

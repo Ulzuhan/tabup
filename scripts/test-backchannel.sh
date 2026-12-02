@@ -38,7 +38,7 @@ server_pid=""
 
 stop() {
   [ -n "$server_pid" ] || return 0
-  # El grupo entero: el standalone deja un trabajador que se queda el puerto.
+  # El grupo entero: un envoltorio dejaría a su hijo con el puerto.
   kill -- -"$server_pid" 2>/dev/null || kill "$server_pid" 2>/dev/null
   wait "$server_pid" 2>/dev/null
   server_pid=""

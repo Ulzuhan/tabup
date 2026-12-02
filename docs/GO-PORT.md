@@ -8,14 +8,31 @@ the Node one** (routes, status codes, JSON bodies, cookies, headers), and it
 reads and writes **the same SQLite file** in Node's format. The 13 black-box
 suites in `scripts/test-*.mjs` are the spec; their assertions do not change.
 
+## Since 0.8.1: the Node server is gone from the tree
+
+0.8.0 shipped the Go server; 0.8.1 deleted what it replaced: `src/db/`, the
+server half of `src/lib/` (auth, oidc, backchannel, store, push, rates,
+receipts, housekeeping, errors, api-error, body, authorize, request-origin,
+amount), `src/i18n/server.ts`, the Next-only scripts, and
+`scripts/backup-db.mjs` and `scripts/reset-password.mjs`, which are now
+`tabup backup-db` and `tabup reset-password` (`internal/operator`).
+`src/lib/` keeps only what the browser imports (balances, recurring, types,
+the write queue and friends).
+
+The Go comments that say "X is `src/lib/y.ts`" name the file X was ported
+from. Read it at the tag: `git show v0.8.0:src/lib/auth.ts`. The ones under
+`internal/db/` were left as they are on purpose: any change there, even to a
+comment, makes the release manual (`scripts/rollback-baseline.py`).
+
 ## Layout
 
 ```
-cmd/tabup/              main: config, open + migrate, serve, graceful shutdown, `tabup health`
+cmd/tabup/              main: config, open + migrate, serve, graceful shutdown, `tabup health`,
+                        `tabup backup-db`, `tabup reset-password`
 internal/config/        every environment variable, read once, Node's defaults and quirks
 internal/db/            Open (pragmas), Migrate (exact port of src/db/index.ts), NowMS, NewID, InTx
 internal/db/schema.sql  the CREATE block of migrate(), verbatim — do not reformat
-internal/apierr/        ERROR_TEXT of src/lib/api-error.ts (tested against the TS file)
+internal/apierr/        ERROR_TEXT of src/lib/api-error.ts; since 0.8.1 the only copy
 internal/auth/          src/lib/auth.ts: users, scrypt, sessions, throttle, registration,
                         approvals, reset links, OIDC account linking
 internal/errlog/        src/lib/errors.ts: the error_log table
@@ -23,6 +40,7 @@ internal/jsstr/         JavaScript string/number semantics (length, trim, slice,
 internal/model/         EMOJIS, CURRENCIES, CATEGORIES, TRIP_KINDS (generated from types.ts)
 internal/store/         src/lib/store.ts; access.go is the core's part
 internal/httpapi/       router, middleware, core routes, stubs for the rest
+internal/operator/      backup-db and reset-password (0.8.1), the old operator scripts
 ```
 
 ## Who owns which file
@@ -127,8 +145,8 @@ admin's attention also go to `s.logError`.
 ## Running the suites against Go
 
 The launchers take `TABUP_SERVER_CMD`, a command that reads `HOSTNAME`,
-`PORT` and the `TABUP_*` variables. Without it they start Node exactly as
-before. Use a path relative to the repository root, or an absolute one.
+`PORT` and the `TABUP_*` variables. Without it they start `./build/tabup`.
+Use a path relative to the repository root, or an absolute one.
 
 ```sh
 CGO_ENABLED=0 go build -o build/tabup ./cmd/tabup        # build/ is git-ignored
@@ -138,8 +156,9 @@ TABUP_SERVER_CMD=./build/tabup npm run test:backchannel          # scripts/test-
 TABUP_SERVER_CMD=./build/tabup npm run test:restart              # scripts/test-restart.sh
 ```
 
-`test:recurring` and `test:enlace` import TypeScript modules and need no
-server. The launchers wait for `GET /login` to answer below 400, so the stub
+`test:recurring` imports `src/lib/recurring.ts` and needs no server. The
+email-linking checks of the old `test:enlace` are Go tests since 0.8.1
+(`internal/auth/identity_test.go`). The launchers wait for `GET /login` to answer below 400, so the stub
 pages already let them run.
 
 Go's own tests: `go test ./...`. The schema test compares a migrated empty

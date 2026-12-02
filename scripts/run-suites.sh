@@ -11,16 +11,16 @@
 #   ./scripts/run-suites.sh              # all of them
 #   ./scripts/run-suites.sh money races  # just these
 #
-# Needs a build first (`npm run build`). Exits non-zero if anything failed, which is what
-# CI reads.
+# Needs a build first (`npm run build`, then `go build -o build/tabup ./cmd/tabup`). Exits
+# non-zero if anything failed, which is what CI reads.
 set -uo pipefail
 set -m
 
 cd "$(dirname "$0")/.."
 
 # El servidor: por defecto el binario Go (`go build -o build/tabup ./cmd/tabup`); con TABUP_SERVER_CMD,
-# cualquier otro que lea las mismas variables (HOSTNAME, PORT, TABUP_*), p. ej. el
-# binario Go: TABUP_SERVER_CMD=./build/tabup ./scripts/run-suites.sh
+# cualquier otro que lea las mismas variables (HOSTNAME, PORT, TABUP_*), p. ej. otro
+# binario: TABUP_SERVER_CMD=/tmp/tabup ./scripts/run-suites.sh
 # Ruta relativa a la raíz del repositorio, o absoluta. Las aserciones no cambian.
 SERVER_CMD="${TABUP_SERVER_CMD:-./build/tabup}"
 
@@ -40,14 +40,15 @@ SUITES=("${@:-${ALL[@]}}")
 server_pid=""
 
 # The binary is invoked directly — not through `npm run start`, not even through `npx` —
-# and that is not a detail: both of those spawn `next` as a child, so killing them leaves it alive and holding the port, so
-# the next suite's `curl` finds a server, decides it has started, and runs against the
-# previous suite's database. It looks exactly like a bug in the app — the admin suite
-# reporting that the first account was not made an admin, because it was not the first.
+# and that is not a detail: both of those run the server as a child, so killing them leaves
+# it alive and holding the port, so the next suite's `curl` finds a server, decides it has
+# started, and runs against the previous suite's database. It looks exactly like a bug in the
+# app — the admin suite reporting that the first account was not made an admin, because it
+# was not the first. (The Next server it was written for did the same with its worker.)
 stop() {
   [ -n "$server_pid" ] || return 0
-  # The whole group, not the process: `next start` spawns a `next-server` worker, and
-  # killing only the parent leaves the worker holding the port. Bash job control is what
+  # The whole group, not the process: whatever TABUP_SERVER_CMD starts may spawn children,
+  # and killing only the parent leaves them holding the port. Bash job control is what
   # makes the group exist to be killed.
   kill -- -"$server_pid" 2>/dev/null || kill "$server_pid" 2>/dev/null
   wait "$server_pid" 2>/dev/null
@@ -85,9 +86,8 @@ start() {
   # sin explicar por qué. Pasó, y costó un rato entenderlo.
   #
   # Las pruebas ejercitan la lógica de la aplicación, no el flujo del proveedor.
-  # El artefacto standalone, que es el que ejecuta producción y el que irá en la
-  # imagen — no `next start`, que sirve `.next` y es otro programa. Toma HOSTNAME
-  # y PORT del entorno; sin HOSTNAME escucharía en 0.0.0.0.
+  # El binario que ejecuta producción y que va en la imagen. Toma HOSTNAME y PORT
+  # del entorno; sin HOSTNAME escucharía en 0.0.0.0.
   TABUP_DB="$DB" TABUP_DATA_DIR="$DATA_DIR" TABUP_REGISTRATION="$mode" \
     TABUP_OIDC_CLIENT_ID= TABUP_OIDC_CLIENT_SECRET= TABUP_OIDC_REDIRECT_URI= \
     TABUP_OIDC_ISSUER= TABUP_OIDC_INTERNAL_BASE= \

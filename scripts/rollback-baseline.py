@@ -2,17 +2,18 @@
 """Rollback pair: the previous published release, verified against its exact successful signed run.
 
 By default the previous release is resolved from GitHub: the highest `v0.x.y` tag not newer than
-package.json that is not this commit. That is the release the KaiCorp CD host is running when it
-reaches this candidate, because it promotes releases one at a time and in order. A reviewed
-`release/rollback.json` overrides the resolution when an exact pair must be pinned by hand.
-Either way the run, ref, source and signed digest are verified before anything is built.
+package.json that is not this commit and whose own publication run succeeded. That is the release
+the KaiCorp CD host is running when it reaches this candidate, because it promotes releases one at
+a time and in order, and only after verifying that run. A tag that never published (v0.7.8: tagged,
+then held back by the Zod check in Next's runtime) cannot be running anywhere, so it is skipped. A
+reviewed `release/rollback.json` still overrides the resolution when an exact pair must be pinned
+by hand. Either way the run, ref, source and signed digest are verified before anything is built.
 
-The pin may name a `main` build instead of a tag (`"ref": "refs/heads/main"`). That exists for one
-case: the first release with an arm64 image. No earlier TabUp release has one, and what the host
-runs is the signed `main` build `sha-29f7268`, so that is what the first release must return to.
+The pin may name a `main` build instead of a tag (`"ref": "refs/heads/main"`). 0.7.8 and 0.8.0 used
+that to return to the signed `main` build `sha-29f7268`, the first arm64 image, which no earlier
+release had. Nothing is pinned now; the mechanism stays for the next time a pair must be named.
 
-`policy` decides the CD lane from `release/deploy.json`: any change under `internal/db/` (or the
-Node server's `src/db/`) since the
+`policy` decides the CD lane from `release/deploy.json`: any change under `internal/db/` since the
 previous release (the schema and the migrations that run at boot, including DROP COLUMN and
 one-off repairs) can never be automatic.
 """
@@ -32,10 +33,10 @@ POLICY = ROOT / "release/deploy.json"
 MAJOR = "0"
 WORKFLOW = ".github/workflows/docker.yml"
 MAIN = "refs/heads/main"
-# Everything that shapes the SQLite file: the schema and the migrations run at every boot.
-# internal/db/ since the Go server (0.8.0); src/db/ is kept so the first Go release, and the
-# one that removes the Node code, are compared against what the Node releases had.
-PERSISTENCE = ("internal/db/", "src/db/")
+# Everything that shapes the SQLite file: the schema and the migrations run at every boot, in the Go
+# server since 0.8.0. The Node server's src/db/ is gone (0.8.1); every release it could be compared
+# against is older than 0.8.0, which is never the previous release again.
+PERSISTENCE = ("internal/db/",)
 
 
 class Refused(RuntimeError):
@@ -100,7 +101,12 @@ def registry_digest(tag):
 
 
 def resolve():
-    """Highest v0.x.y tag <= package.json that is not this commit, with its successful publication run."""
+    """Highest v0.x.y tag <= package.json that is not this commit and has a successful publication run.
+
+    Tags are tried from the highest down. One without a successful docker.yml run for its exact
+    commit published nothing, so the CD never ran it: it is skipped, never trusted. If none
+    published, nothing is built. A release still publishing is skipped too; the CD then sees a
+    rollback label different from what it runs and leaves the cut manual, which fails safe."""
     wanted, here = version(current_version()), head()
     tags = command("gh", "api", f"repos/{REPO}/tags?per_page=100")
     if not isinstance(tags, list) or len(tags) >= 100:
@@ -110,15 +116,15 @@ def resolve():
                 and version(t["name"]) <= wanted and t.get("commit", {}).get("sha") != here]
     if not eligible:
         raise Refused("no previous " + MAJOR + ".x release to return to")
-    _, tag, source = max(eligible)
-    runs = command("gh", "api", f"repos/{REPO}/actions/workflows/docker.yml/runs"
-                   f"?event=push&branch={tag}&status=success&per_page=20").get("workflow_runs", [])
-    runs = [r for r in runs if r.get("head_sha") == source and r.get("path") == WORKFLOW]
-    if not runs:
-        raise Refused("no successful publication of " + tag)
-    run = max(runs, key=lambda r: r["id"])
-    return {"version": tag[1:], "digest": registry_digest(tag), "source": source, "run": run["id"],
-            "attempt": run["run_attempt"]}
+    for _, tag, source in sorted(eligible, reverse=True):
+        runs = command("gh", "api", f"repos/{REPO}/actions/workflows/docker.yml/runs"
+                       f"?event=push&branch={tag}&status=success&per_page=20").get("workflow_runs", [])
+        runs = [r for r in runs if r.get("head_sha") == source and r.get("path") == WORKFLOW]
+        if runs:
+            run = max(runs, key=lambda r: r["id"])
+            return {"version": tag[1:], "digest": registry_digest(tag), "source": source, "run": run["id"],
+                    "attempt": run["run_attempt"]}
+    raise Refused("no previous " + MAJOR + ".x release was published")
 
 
 def changed_persistence(source):
