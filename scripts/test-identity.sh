@@ -18,6 +18,12 @@ set -m
 
 cd "$(dirname "$0")/.."
 
+# El servidor: por defecto el artefacto standalone de Node; con TABUP_SERVER_CMD,
+# cualquier otro que lea las mismas variables (HOSTNAME, PORT, TABUP_*), p. ej. el
+# binario Go: TABUP_SERVER_CMD=./build/tabup
+# Ruta relativa a la raíz del repositorio, o absoluta. Las aserciones no cambian.
+SERVER_CMD="${TABUP_SERVER_CMD:-node .next/standalone/server.js}"
+
 PORT="${PORT:-3117}"
 export BASE="http://127.0.0.1:$PORT"
 WORK="$(mktemp -d)"
@@ -72,7 +78,7 @@ start() {
     TABUP_OIDC_ISSUER="$oidc_issuer" TABUP_OIDC_REDIRECT_URI="$oidc_redirect" \
     TABUP_ENROLL_URL="$enroll" \
     HOSTNAME=127.0.0.1 PORT="$PORT" \
-    node .next/standalone/server.js >>"$LOG" 2>&1 &
+    $SERVER_CMD >>"$LOG" 2>&1 &
   server_pid=$!
 
   for _ in $(seq 1 90); do
@@ -84,7 +90,7 @@ start() {
   return 1
 }
 
-if [ ! -f .next/standalone/server.js ]; then
+if [ -z "${TABUP_SERVER_CMD:-}" ] && [ ! -f .next/standalone/server.js ]; then
   echo "falta el artefacto: ejecuta 'npm run build' antes"
   exit 1
 fi

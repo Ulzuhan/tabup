@@ -42,3 +42,6 @@ data/
 *.db
 *.db-wal
 *.db-shm
+
+# The Go binary: `go build ./cmd/tabup` drops it here (build/ is ignored above)
+/tabup

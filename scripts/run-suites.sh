@@ -18,6 +18,12 @@ set -m
 
 cd "$(dirname "$0")/.."
 
+# El servidor: por defecto el artefacto standalone de Node; con TABUP_SERVER_CMD,
+# cualquier otro que lea las mismas variables (HOSTNAME, PORT, TABUP_*), p. ej. el
+# binario Go: TABUP_SERVER_CMD=./build/tabup ./scripts/run-suites.sh
+# Ruta relativa a la raíz del repositorio, o absoluta. Las aserciones no cambian.
+SERVER_CMD="${TABUP_SERVER_CMD:-node .next/standalone/server.js}"
+
 PORT="${PORT:-3910}"
 export BASE="http://127.0.0.1:$PORT"
 DB="$(mktemp -d)/ci.db"
@@ -88,7 +94,7 @@ start() {
     TABUP_OLLAMA_URL="http://127.0.0.1:11500" \
     TABUP_OCR_MODEL="$modelo" \
     HOSTNAME=127.0.0.1 PORT="$PORT" \
-    node .next/standalone/server.js >"$LOG" 2>&1 &
+    $SERVER_CMD >"$LOG" 2>&1 &
   server_pid=$!
 
   for _ in $(seq 1 90); do
