@@ -1,3 +1,5 @@
+# TabUp as one Go binary (`go build ./cmd/tabup` after `npm run build`), installed as
+# /usr/local/bin/tabup. The interface is embedded in it: nothing else to install, no Node.
 [Unit]
 Description=TabUp
 After=network-online.target
@@ -7,14 +9,18 @@ Wants=network-online.target
 Type=simple
 User=tabup
 Group=tabup
-WorkingDirectory=/opt/tabup
+WorkingDirectory=/var/lib/tabup
 EnvironmentFile=/etc/tabup.env
+# NODE_ENV keeps its name: it is what marks the session cookie Secure, as it did under Node.
 Environment=NODE_ENV=production
 Environment=HOSTNAME=127.0.0.1
 Environment=PORT=3457
 Environment=TABUP_DB=/var/lib/tabup/tabup.db
 Environment=TABUP_DATA_DIR=/var/lib/tabup
-ExecStart=/usr/bin/node /opt/tabup/server.js
+# The day an expense is filed under follows the process time zone, which here is the host's.
+# The image runs in UTC; set the same to make the two agree.
+#Environment=TZ=UTC
+ExecStart=/usr/local/bin/tabup
 Restart=on-failure
 RestartSec=5
 UMask=0077

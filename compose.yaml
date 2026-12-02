@@ -17,7 +17,7 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 256
-    # 1g y no 512m: los recibos se re-codifican con sharp, y una foto grande de
+    # 1g y no 512m: los recibos se re-codifican al subirse, y una foto grande de
     # móvil gasta memoria de verdad mientras se procesa.
     mem_limit: 1g
     cpus: 1.5
