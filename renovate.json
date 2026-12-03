@@ -23,6 +23,13 @@
       "groupName": "menores y parches"
     },
     {
+      "description": "Los overrides se suben en package.json: si no, Renovate actualiza solo el lockfile con `npm install <paquete>@<versión>`, que choca con el override (EOVERRIDE).",
+      "matchDepTypes": [
+        "overrides"
+      ],
+      "rangeStrategy": "bump"
+    },
+    {
       "description": "Go va en su propio grupo: un fallo del lockfile de npm no debe frenar los módulos Go.",
       "matchManagers": [
         "gomod"
