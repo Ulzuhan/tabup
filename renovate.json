@@ -17,6 +17,20 @@
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
   "automergeStrategy": "squash",
+  "npm": {
+    "minimumReleaseAgePackageManagerSync": true,
+    "lockFileMaintenance": {
+      "enabled": true,
+      "description": [
+        "Renovate no abre PR de seguridad para las dependencias transitivas de npm: cada semana se regenera el lockfile para recogerlas.",
+        "Renovate le pasa a npm --before con el minimumReleaseAge, así que se mantiene el reposo de 3 días. La sincronización hace falta para que no retenga este PR por no tener fecha de publicación."
+      ],
+      "schedule": [
+        "before 8am on monday"
+      ],
+      "automerge": true
+    }
+  },
   "packageRules": [
     {
       "matchUpdateTypes": [
