@@ -140,6 +140,9 @@ Rates come from [Frankfurter](https://frankfurter.app), which serves the Europea
 Bank's daily reference rates against the euro; a conversion between any two currencies
 goes through the euro on the way past. The list of currencies offered is exactly the set
 the ECB publishes, so a currency that cannot be converted cannot be chosen.
+`TABUP_RATES_URL` points the server at another Frankfurter; CI uses it to serve fixed
+tables from `scripts/fake-frankfurter.mjs`, so its currency assertions do not depend
+on the network.
 
 Four rules, each of which was once broken:
 
