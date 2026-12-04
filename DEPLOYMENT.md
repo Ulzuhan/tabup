@@ -89,10 +89,24 @@ siguiente (`package.json` y `package-lock.json` y `CHANGELOG.md`) y lo deja en a
 `main` termina en verde sobre ese commit, la App crea el tag y `docker.yml` lo publica
 como cualquier release. El CD de KaiCorp lo despliega solo, porque es un parche.
 
-Los ficheros que no llegan a la imagen (`OUTSIDE_IMAGE`) son `renovate.json` y la
-propia release automática: su workflow, `scripts/release-auto.py`, sus pruebas y
-este documento. Una prueba comprueba que ninguno llega a la etapa final del
-`Dockerfile`.
+Los ficheros que no llegan a la imagen (`OUTSIDE_IMAGE`, en
+`scripts/release-auto.py`) son los que no pueden cambiar ni los bytes ni las
+etiquetas de lo que se publica:
+
+- `renovate.json` y la propia release automática: su workflow,
+  `scripts/release-auto.py`, sus pruebas y este documento;
+- las pruebas y lo que solo ellas usan: `**/*_test.go`, `scripts/tests/`,
+  `scripts/test-*`, `scripts/run-suites.sh`, `scripts/fake-frankfurter.mjs` y
+  `ci.yml`, que aquí no construye nada (`docker.yml` publica por su cuenta);
+- la documentación: `README.md` y `docs/`.
+
+Una prueba puede decidir **si** se publica (el CI de `main` tiene que estar en
+verde), nunca **qué** se publica. Lo vigilan dos pruebas. La primera comprueba,
+fichero a fichero, que ninguno llega a la etapa final del `Dockerfile` (`go build`
+nunca compila un `_test.go`, y otra prueba mira que ningún `go:embed` los recoja).
+La segunda recorre la ruta de build (`docker.yml`, lo que ejecuta y los ficheros
+que eso nombra, como `scripts/rollback-baseline.py` o el ensayo de
+`deploy/rehearsal/`) y falla si algo de ella está en la lista.
 
 Un PR humano que solo toca `OUTSIDE_IMAGE` no frena la release. Cualquier otro
 commit humano, también un PR de Renovate mergeado a mano o un commit sin PR, para
