@@ -153,6 +153,14 @@
         "major"
       ],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "AU-4: create-github-app-token recibe la clave privada de kaicorp-release. Va en su propio grupo y sin automerge: su actualización la mergea una persona.",
+      "matchPackageNames": [
+        "actions/create-github-app-token"
+      ],
+      "groupName": "token de la App de release",
+      "automerge": false
     }
   ],
   "vulnerabilityAlerts": {
