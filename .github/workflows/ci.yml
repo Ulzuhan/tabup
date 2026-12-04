@@ -55,6 +55,11 @@ jobs:
     name: Server and suites
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Every server this job starts takes its rates from scripts/fake-frankfurter.mjs, not
+    # from the public API: fixed tables, so a slow or missing answer from the network can
+    # no longer turn the currency assertions red.
+    env:
+      TABUP_RATES_URL: http://127.0.0.1:18765/v1
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,10 +90,20 @@ jobs:
       - name: Build the server
         run: CGO_ENABLED=0 go build -trimpath -o build/tabup ./cmd/tabup
 
+      # Left running for the rest of the job: every step below starts servers that ask it.
+      - name: A Frankfurter of its own
+        run: |
+          nohup node scripts/fake-frankfurter.mjs 18765 > /tmp/fake-frankfurter.log 2>&1 &
+          for _ in $(seq 1 50); do
+            curl -fsS "$TABUP_RATES_URL/latest?from=EUR" > /dev/null && exit 0
+            sleep 0.2
+          done
+          cat /tmp/fake-frankfurter.log
+          exit 1
+
       # Eleven suites, each against its own server and its own empty database — see
-      # the script for why one shared server does not work. They talk to the
-      # Frankfurter rate API for the currency assertions, which is the one thing here
-      # that can fail for reasons that have nothing to do with this code.
+      # the script for why one shared server does not work. Their currency assertions
+      # read the tables of the step above, so nothing here depends on the network.
       - name: HTTP suites against the binary
         env:
           TABUP_SERVER_CMD: ./build/tabup

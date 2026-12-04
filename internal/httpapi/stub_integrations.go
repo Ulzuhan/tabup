@@ -92,10 +92,13 @@ func (s *Server) StartBackground(ctx context.Context) Background {
 // ratesDep is Rates on top of src/lib/rates.ts's port.
 type ratesDep struct{ svc *rates.Service }
 
-// NewRates is the Rates of the real server: Frankfurter, the cache file in
-// TABUP_DATA_DIR, TABUP_RATE_TIMEOUT.
+// NewRates is the Rates of the real server: Frankfurter (TABUP_RATES_URL,
+// the public API by default), the cache file in TABUP_DATA_DIR,
+// TABUP_RATE_TIMEOUT.
 func NewRates(cfg config.Config, logger *log.Logger) Rates {
-	return &ratesDep{rates.New(rates.Options{Dir: cfg.DataDir, Timeout: cfg.RateTimeout, Logger: logger})}
+	return &ratesDep{rates.New(rates.Options{
+		Dir: cfg.DataDir, Timeout: cfg.RateTimeout, BaseURL: cfg.RatesURL, Logger: logger,
+	})}
 }
 
 func (d *ratesDep) Convert(ctx context.Context, amount float64, from, to string, on int64) (Conversion, error) {

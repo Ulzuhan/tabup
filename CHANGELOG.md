@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-04 — 0.8.4: CI no longer asks the public rate API
+
+- No change for anybody using TabUp, and none to the data: nothing under
+  `internal/db/` changed, and a server without the new variable behaves
+  exactly as 0.8.3.
+- New `TABUP_RATES_URL`: where the Frankfurter API lives, the public one when
+  unset. https, or http only on loopback, like the other URLs the server calls.
+- CI serves fixed tables from `scripts/fake-frankfurter.mjs` and points every
+  server of the "Server and suites" job at it. The money suite failed now and
+  then on "converts to two different figures": when the past day's table did
+  not arrive in time, the server fell back to today's rate, as it should, and
+  both figures came out the same. That depended on the network, not on TabUp.
+- Released by hand because the change touches the server and CI, which the
+  automatic release counts as human; from here it goes back to Renovate's
+  updates. `release/deploy.json` stays `auto`.
+
 ## 2026-12-04 — 0.8.3: dependency updates from Renovate
 
 Dependency updates that Renovate merged after CI passed. No change to
