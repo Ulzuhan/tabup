@@ -72,3 +72,37 @@ está en [`release/README.md`](release/README.md).
 
 El contenedor responde en `/healthz` con 200 solo si la base contesta. Lo usan
 el `HEALTHCHECK` y las sondas del CD.
+
+## Release automática semanal
+
+Los lunes a las 14:17 UTC, `release-auto.yml` mira qué ha entrado en `main` desde
+el último tag. Hay release si se cumple todo esto:
+
+- cada commit es una actualización que Renovate mergeó solo tras el CI
+  obligatorio, o un PR que solo toca ficheros que no llegan a la imagen;
+- alguno cambia algo más que `.github/` y esos ficheros;
+- ninguno toca `release/` ni la persistencia (`internal/db/`);
+- `release/deploy.json` dice `auto` y el CI de `main` está en verde.
+
+En ese caso, la App `kaicorp-release` abre «Preparar vX.Y.Z» con el parche
+siguiente (`package.json` y `package-lock.json` y `CHANGELOG.md`) y lo deja en auto-merge. Cuando el CI de
+`main` termina en verde sobre ese commit, la App crea el tag y `docker.yml` lo publica
+como cualquier release. El CD de KaiCorp lo despliega solo, porque es un parche.
+
+Los ficheros que no llegan a la imagen (`OUTSIDE_IMAGE`) son `renovate.json` y la
+propia release automática: su workflow, `scripts/release-auto.py`, sus pruebas y
+este documento. Una prueba comprueba que ninguno llega a la etapa final del
+`Dockerfile`.
+
+Un PR humano que solo toca `OUTSIDE_IMAGE` no frena la release. Cualquier otro
+commit humano, también un PR de Renovate mergeado a mano o un commit sin PR, para
+la release automática hasta el siguiente tag: esa release la prepara una persona.
+El job queda en verde y dice por qué. Sale en rojo, y GitHub avisa, cuando el CI
+de `main` está en rojo, hay una versión preparada sin tag, sigue abierto un PR de
+release o un cambio toca `release/` o la persistencia.
+
+Una ejecución a mano (`workflow_dispatch`) es un ensayo salvo que se desmarque
+`dry_run`: decide, prueba el token de la App y no abre nada. La clave de la App
+vive en el entorno `release`, que solo admite `main`. Para parar las releases
+automáticas, `gh workflow disable release-auto.yml` y cerrar el PR de release si
+hay uno abierto. El origen de este mecanismo es `kaicorplabs-infra/historia/47`.
