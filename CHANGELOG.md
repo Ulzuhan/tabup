@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-04 — 0.8.2: build-only dependencies and patched transitive packages
+
+- No change for anybody using TabUp, and none to the data: nothing under
+  `internal/db/` changed and the Go server is the same code as 0.8.1.
+- `shadcn` moves to `devDependencies`. TabUp only uses it while building the
+  interface (`@import "shadcn/tailwind.css"`); the image is Go and carries no
+  `node_modules`.
+- The lockfile picks up the patched versions of the five transitive packages
+  that Dependabot flagged, all of them pulled in by the `shadcn` CLI:
+  cross-spawn 7.1.2, systeminformation 5.33.31, zod 4.6.7, fast-uri 3.1.9 and
+  ip-address 10.7.7. All were published before 2026-12-01, so Renovate's
+  3-day rest still holds.
+- Also released here: what merged since 0.8.1, that is Node 26 for the build,
+  the minor and patch updates of #12 and the Renovate settings of #31 to #34.
+  `release/deploy.json` stays `auto`.
+
 ## 2026-12-02 — 0.8.1: the Node server leaves the repository
 
 - No change for anybody using TabUp, and none to the data: the image serves
