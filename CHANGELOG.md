@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-04 — 0.8.3: dependency updates from Renovate
+
+Dependency updates that Renovate merged after CI passed. No change to
+TabUp's own code, database schema, API, sessions or runtime
+configuration. `release/deploy.json` is `auto`.
+
+- Update module modernc.org/sqlite to v1.64.0 (#37)
+
 ## 2026-12-04 — 0.8.2: build-only dependencies and patched transitive packages
 
 - No change for anybody using TabUp, and none to the data: nothing under
