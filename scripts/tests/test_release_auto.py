@@ -462,6 +462,11 @@ class OpenPullRequestTests(unittest.TestCase):
         self.assertIn("(de Ulzuhan, mergeado por Ulzuhan)\n\nComprobado al abrirlo", body)
 
 
+# Jobs that only test (see BuildPathTests). None here: ci.yml is not on the build path, because
+# docker.yml publishes on its own and calls no other workflow.
+GATES = {}
+
+
 class PatternTests(unittest.TestCase):
     def test_globs(self):
         cases = [
@@ -469,6 +474,8 @@ class PatternTests(unittest.TestCase):
             ("**/*_test.go", "internal/money/money_test.go", True),
             ("**/*_test.go", "internal/money/money.go", False),
             ("**/*_test.go", "internal/money/money_test.go.orig", False),
+            ("internal/balances/testdata/**", "internal/balances/testdata/golden.json", True),
+            ("internal/balances/testdata/**", "internal/balances/testdatax/golden.json", False),
             ("scripts/test-*", "scripts/test-money.mjs", True),
             ("scripts/test-*", "scripts/x/test-money.mjs", False),
             ("scripts/test-*", "scripts/testmoney.mjs", False),
@@ -488,12 +495,15 @@ class PatternTests(unittest.TestCase):
 
     def test_the_list(self):
         for path in ("renovate.json", "internal/rates/rates_test.go", "scripts/test-identity.sh",
-                     "scripts/tests/test_rollback_baseline.py", ".github/workflows/ci.yml", "docs/GO-PORT.md"):
+                     "scripts/tests/test_rollback_baseline.py", ".github/workflows/ci.yml", "docs/GO-PORT.md",
+                     "internal/balances/testdata/generate.mjs", "internal/receipts/testdata/red-corner.avif"):
             with self.subTest(path=path):
                 self.assertTrue(release.outside_image(path))
         for path in ("Dockerfile", ".dockerignore", "go.mod", "package.json", "internal/rates/rates.go",
                      "src/app/app.tsx", ".github/workflows/docker.yml", "scripts/rollback-baseline.py",
-                     "deploy/rehearsal/rehearsal.sh", "release/README.md", "SECURITY.md", "CHANGELOG.md"):
+                     "deploy/rehearsal/rehearsal.sh", "release/README.md", "SECURITY.md", "CHANGELOG.md",
+                     # rollback-baseline.py watches all of internal/db/ (PERSISTENCE), testdata/ too.
+                     "internal/db/testdata/schema.golden"):
             with self.subTest(path=path):
                 self.assertFalse(release.outside_image(path))
 
@@ -524,6 +534,11 @@ class OutsideImageTests(unittest.TestCase):
                 stages[-1][3].append((origin, [w for w in words[1:-1] if not w.startswith("--")]))
         return stages
 
+    @staticmethod
+    def go_skips(path):
+        """go build never compiles a _test.go file nor looks inside a testdata/ directory."""
+        return path.endswith("_test.go") or "/testdata/" in "/" + path
+
     def test_none_of_them_reaches_the_final_image(self):
         stages = self.stages()
         self.assertTrue(stages)
@@ -536,8 +551,9 @@ class OutsideImageTests(unittest.TestCase):
                  for origin, sources in copies if origin is None and any(s.rstrip("/") in (".", "") for s in sources)}
         self.assertNotIn(final, whole)
         for name, image, _, copies in stages:
-            # `go build` never compiles a _test.go file, so a Go builder may take them along with the
-            # package (test_go_embed_takes_no_test_file holds the one way around that).
+            # A Go builder may take these along with the package: test_go_embed_takes_none_of_them
+            # holds the one way they could still reach the binary, and BuildPathTests walks the RUN
+            # lines (a `go test` or `go generate` there would put them on the build path).
             go_builder = name != final and image.startswith("golang:")
             for origin, sources in copies:
                 for source in sources:
@@ -553,16 +569,16 @@ class OutsideImageTests(unittest.TestCase):
                         continue
                     directory = candidate.rstrip("/")
                     for path in paths:
-                        if go_builder and origin is None and path.endswith("_test.go"):
+                        if go_builder and origin is None and self.go_skips(path):
                             continue
                         with self.subTest(stage=name, source=source, path=path):
                             self.assertFalse(fnmatch.fnmatch(path, candidate) or fnmatch.fnmatch(path, directory + "/*")
                                              or path.rsplit("/", 1)[-1] == directory)
 
-    def test_go_embed_takes_no_test_file(self):
+    def test_go_embed_takes_none_of_them(self):
         files = tracked()
-        tests = [f for f in files if f.endswith("_test.go")]
-        self.assertTrue(tests)
+        paths = [f for f in files if release.outside_image(f)]
+        self.assertTrue(any(f.endswith("_test.go") for f in paths))
         for source in files:
             if not source.endswith(".go") or source.endswith("_test.go"):
                 continue
@@ -573,9 +589,9 @@ class OutsideImageTests(unittest.TestCase):
                 for glob in line.split()[1:]:
                     glob = glob.split(":", 1)[1] if glob.startswith("all:") else glob
                     pattern = release._pattern(here + glob)
-                    for test in tests:
-                        with self.subTest(source=source, glob=glob, test=test):
-                            self.assertFalse(pattern.match(test) or test.startswith(here + glob.rstrip("/") + "/"))
+                    for path in paths:
+                        with self.subTest(source=source, glob=glob, path=path):
+                            self.assertFalse(pattern.match(path) or path.startswith(here + glob.rstrip("/") + "/"))
 
     def test_dockerignore_drops_github(self):
         lines = [line.strip().rstrip("/") for line in (ROOT / ".dockerignore").read_text().splitlines()]
@@ -584,45 +600,118 @@ class OutsideImageTests(unittest.TestCase):
 
 
 class BuildPathTests(unittest.TestCase):
-    """What builds, labels or gates the published image is never OUTSIDE_IMAGE: the publisher, the
-    local workflows and actions it calls, and every tracked file that something it runs names (a
-    script also names its neighbours by their bare name, as rehearsal.sh does its fixture.mjs). Only
-    what runs is followed: package.json names the test suites, but the build never runs them. The
-    Dockerfile is on the path; what it copies is test_none_of_them_reaches_the_final_image's."""
+    """What builds, labels or gates the published image is never OUTSIDE_IMAGE.
+
+    The build path starts at the publisher and the RUN lines of the Dockerfile (what it copies is
+    test_none_of_them_reaches_the_final_image's). From there it follows what runs: the local
+    workflows and actions it calls, every tracked file or directory they name (a script also names
+    its neighbours by their bare name, and scripts/test-$suite.mjs names every file of that shape),
+    the npm scripts they run, and every _test.go file wherever
+    `go test`, `go vet` or `go generate` runs. A job in GATES is left out: it only tests, so it
+    decides WHETHER a release is published, never what it contains. test_gates_hand_nothing_on
+    holds that: no artifact, no output and nothing another job reads from it."""
 
     RUNS = (".yml", ".yaml", ".py", ".sh", ".mjs", ".mts", ".js", ".cjs")
+
+    @staticmethod
+    def jobs(text):
+        """(header, {job: text}) of a workflow, split by indentation: jobs sit two spaces under jobs:."""
+        header, jobs, current, inside = [], {}, None, False
+        for line in text.splitlines():
+            if line.strip() and not line.startswith(" "):
+                inside, current = line.rstrip() == "jobs:", None
+            elif inside and re.match(r"  [\w-]+:\s*(#.*)?$", line):
+                current = line.split(":", 1)[0].strip()
+                jobs[current] = []
+                continue
+            (jobs[current] if current else header).append(line)
+        return "\n".join(header), {name: "\n".join(lines) for name, lines in jobs.items()}
+
+    @staticmethod
+    def run_lines(text):
+        """The RUN instructions of a Dockerfile, continuation lines included."""
+        out, more = [], False
+        for line in text.splitlines():
+            more = more or line.strip().startswith("RUN ")
+            if more:
+                out.append(line)
+                more = line.rstrip().endswith("\\")
+        return "\n".join(out)
+
+    @classmethod
+    def named(cls, text, path, files, dirs, scripts, done):
+        """The tracked files this text runs or names."""
+        text = "\n".join(re.sub(r"(^|\s)#.*$", "", line) for line in text.splitlines())
+        found = []
+        for ref in re.findall(r"uses:\s*\./([^\s#@'\"]+)", text):
+            ref = ref.rstrip("/")
+            found += [f for f in files if f.startswith(ref + "/")] if ref.startswith(".github/actions/") else [ref]
+        here = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
+        for f in files:
+            if (re.search(r"(?<![\w./-])(?:\./)?" + re.escape(f) + r"(?![\w/-])", text)
+                    or here and f.startswith(here) and "/" not in f[len(here):]
+                    and re.search(r"/" + re.escape(f[len(here):]) + r"(?![\w/-])", text)):
+                found.append(f)
+        for d in dirs:
+            # A directory brings what is under it, but a _test.go file only runs under go (below).
+            if re.search(r"(?<![\w./-])(?:\./)?" + re.escape(d) + r"/?(?![\w/.-])", text):
+                found += [f for f in files if f.startswith(d + "/") and not f.endswith("_test.go")]
+        for token in re.findall(r"(?<![\w./-])[\w./-]*\$\{?\w+\}?[\w./${}-]*", text):
+            # A path built from a variable under a literal directory, like scripts/test-$suite.mjs,
+            # names every file of that shape (${d}/${s} alone would name anything).
+            parts = re.split(r"\$\{?\w+\}?", token.removeprefix("./"))
+            if "/" in parts[0]:
+                shape = re.compile("[^/]*".join(re.escape(part) for part in parts) + r"\Z")
+                found += [f for f in files if shape.match(f)]
+        if re.search(r"\bgo (test|vet|generate)\b", text):
+            found += [f for f in files if f.endswith("_test.go")]
+        for run, test in re.findall(r"\bnpm\s+(?:run(?:-script)?\s+([\w:.-]+)|(test)\b)", text):
+            name = run or test
+            if name in scripts and name not in done:
+                done.add(name)
+                command = " ".join(scripts.get(prefix + name, "") for prefix in ("pre", "", "post"))
+                found += cls.named(command, "package.json", files, dirs, scripts, done)
+        return found
 
     @classmethod
     def build_path(cls):
         files = tracked()
-        seen, todo = ["Dockerfile", ".dockerignore"], [".github/workflows/" + release.PUBLISHER]
+        dirs = sorted({"/".join(f.split("/")[:k]) for f in files for k in range(1, f.count("/") + 1)})
+        package = ROOT / "package.json"
+        scripts = json.loads(package.read_text()).get("scripts", {}) if package.exists() else {}
+        seen, todo, done = [".dockerignore"], ["Dockerfile", ".github/workflows/" + release.PUBLISHER], set()
         while todo:
             path = todo.pop()
             if path in seen:
                 continue
             seen.append(path)
-            if not path.endswith(cls.RUNS):
-                continue
             text = (ROOT / path).read_text(errors="replace")
-            for ref in re.findall(r"uses:\s*\./([^\s#@'\"]+)", text):
-                ref = ref.rstrip("/")
-                if ref.startswith(".github/actions/"):
-                    todo += [f for f in files if f.startswith(ref + "/")]
-                else:
-                    todo.append(ref)
-            here = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
-            for f in files:
-                named = re.search(r"(?<![\w./-])" + re.escape(f) + r"(?![\w/-])", text)
-                neighbour = (here and f.startswith(here) and "/" not in f[len(here):]
-                             and re.search(r"/" + re.escape(f[len(here):]) + r"(?![\w/-])", text))
-                if named or neighbour:
-                    todo.append(f)
+            if path == "Dockerfile":
+                text = cls.run_lines(text)
+            elif path.startswith(".github/workflows/"):
+                header, jobs = cls.jobs(text)
+                text = "\n".join([header] + [body for job, body in jobs.items() if job not in GATES.get(path, ())])
+            elif not path.endswith(cls.RUNS):
+                continue
+            todo += cls.named(text, path, files, dirs, scripts, done)
         return seen
+
+    def test_gates_hand_nothing_on(self):
+        for workflow, gates in GATES.items():
+            header, jobs = self.jobs((ROOT / workflow).read_text())
+            for gate in gates:
+                with self.subTest(workflow=workflow, gate=gate):
+                    self.assertIn(gate, jobs)
+                    self.assertIsNone(re.search(r"upload-artifact|uses:\s*\./|^\s+outputs:", jobs[gate], re.M))
+                    rest = "\n".join([header] + [body for job, body in jobs.items() if job != gate])
+                    self.assertNotIn(f"needs.{gate}.", rest)
+                    self.assertNotIn(f"jobs.{gate}.", rest)
 
     def test_nothing_on_the_build_path_is_outside_the_image(self):
         path = self.build_path()
         for expected in (".github/workflows/" + release.PUBLISHER, "scripts/rollback-baseline.py",
-                         "deploy/rehearsal/rehearsal.sh", "deploy/rehearsal/fixture.mjs"):
+                         "deploy/rehearsal/rehearsal.sh", "deploy/rehearsal/fixture.mjs",
+                         "cmd/tabup/main.go", "internal/db/schema.sql"):
             self.assertIn(expected, path)
         self.assertEqual([f for f in path if release.outside_image(f)], [])
 
