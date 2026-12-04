@@ -3,7 +3,9 @@ import fnmatch
 import importlib.util
 import json
 from pathlib import Path
+import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -116,6 +118,12 @@ def version_file(version):
     return {"package_json": PKG % version}
 
 
+def tracked():
+    """The files git tracks in this checkout: what a pull request can touch."""
+    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+    return [p for p in out.decode().split("\0") if p]
+
+
 def inside(path):
     """A file that a PERSISTENCE entry covers (an entry ending in / is a directory)."""
     return path + "store.go" if path.endswith("/") else path
@@ -190,12 +198,27 @@ class DecideTests(Scenario):
         self.assertIn("no frenan la release", text)
         self.assertIn("- #29 Renovate: mantenimiento semanal", text)
 
+    def test_human_pull_requests_that_only_touch_tests_ci_or_docs_do_not_block(self):
+        self.renovate(30)
+        self.human(31, ["internal/money/money_test.go", "scripts/test-money.mjs", "scripts/fake-frankfurter.mjs",
+                        "scripts/run-suites.sh", ".github/workflows/ci.yml"], title="CI: un Frankfurter propio")
+        self.human(32, ["README.md", "docs/benchmarks/README.md", "scripts/tests/test_rollback_baseline.py"],
+                   title="Docs: capturas")
+        decision = self.decide()
+        self.assertEqual((decision["result"], decision["skip"], decision["red"]), ("release", [], []))
+        self.assertEqual([p["number"] for p in decision["pulls"]], [30])
+        self.assertEqual(decision["outside"], ["#31 CI: un Frankfurter propio (de Ulzuhan, mergeado por Ulzuhan)",
+                                               "#32 Docs: capturas (de Ulzuhan, mergeado por Ulzuhan)"])
+
     def test_a_human_change_beyond_those_files_still_blocks(self):
         cases = {
             "image too": ["renovate.json", "src/app.tsx"],
-            "another workflow": [".github/workflows/ci.yml"],
-            "another script": ["scripts/release-auto.py", "scripts/rollback-baseline.py"],
-            "other docs": ["README.md"],
+            "a test and its code": ["internal/money/money_test.go", "internal/money/money.go"],
+            "the publisher": [".github/workflows/docker.yml"],
+            "a build path script": ["scripts/release-auto.py", "scripts/rollback-baseline.py"],
+            "the rehearsal": ["deploy/rehearsal/fixture.mjs"],
+            "a doc not on the list": ["SECURITY.md"],
+            "a test script one directory down": ["scripts/x/test-y.mjs"],
             "empty": [],
         }
         for name, files in cases.items():
@@ -223,10 +246,12 @@ class DecideTests(Scenario):
         self.renovate(28, [".github/workflows/docker.yml"])
         self.renovate(29, ["renovate.json"])
         self.human(30, ["scripts/release-auto.py", "DEPLOYMENT.md"])
+        self.human(31, ["internal/money/money_test.go", "README.md"])
         decision = self.decide()
         self.assertEqual(decision["result"], "skip")
-        self.assertEqual(decision["skip"],
-                         ["solo cambian .github/, renovate.json o la release automática: la imagen sería la misma"])
+        self.assertEqual(decision["skip"], ["solo cambian .github/ o ficheros que no llegan a la imagen (pruebas,"
+                                            " documentación, renovate.json, la release automática): la imagen"
+                                            " sería la misma"])
 
     def test_a_prepared_version_without_its_tag_is_red_and_still_lists_human_commits(self):
         commit = self.git.commit([release.VERSION_FILE, "CHANGELOG.md"], **version_file("0.9.2"))
@@ -425,7 +450,7 @@ class OpenPullRequestTests(unittest.TestCase):
         self.assertEqual((merge["mergeMethod"], merge["expectedHeadOid"], merge["commitHeadline"]),
                          ("SQUASH", "c" * 40, "Preparar v0.9.2 (#32)"))
         self.assertIn("#28 Update dependency x to v1.2.3", calls[2][2]["body"])
-        self.assertNotIn("no llegan a la imagen (`renovate.json`", calls[2][2]["body"])
+        self.assertNotIn("no llegan a la imagen", calls[2][2]["body"])
 
     def test_the_body_lists_pull_requests_outside_the_image(self):
         decision = {"version": "0.9.3", "head": "a" * 40, "last_tag": "v0.9.2",
@@ -437,35 +462,83 @@ class OpenPullRequestTests(unittest.TestCase):
         self.assertIn("(de Ulzuhan, mergeado por Ulzuhan)\n\nComprobado al abrirlo", body)
 
 
+class PatternTests(unittest.TestCase):
+    def test_globs(self):
+        cases = [
+            ("**/*_test.go", "money_test.go", True),
+            ("**/*_test.go", "internal/money/money_test.go", True),
+            ("**/*_test.go", "internal/money/money.go", False),
+            ("**/*_test.go", "internal/money/money_test.go.orig", False),
+            ("scripts/test-*", "scripts/test-money.mjs", True),
+            ("scripts/test-*", "scripts/x/test-money.mjs", False),
+            ("scripts/test-*", "scripts/testmoney.mjs", False),
+            ("scripts/tests/**", "scripts/tests/a/b.py", True),
+            ("scripts/tests/**", "scripts/tests", False),
+            ("docs/**", "docs/screenshots/home-dark.png", True),
+            ("README.md", "README.md", True),
+            ("README.md", "release/README.md", False),
+            ("README.md", "README.mdx", False),
+            ("a?c", "abc", True),
+            ("a?c", "a/c", False),
+            ("a.b", "axb", False),
+        ]
+        for glob, path, expected in cases:
+            with self.subTest(glob=glob, path=path):
+                self.assertEqual(bool(release._pattern(glob).match(path)), expected)
+
+    def test_the_list(self):
+        for path in ("renovate.json", "internal/rates/rates_test.go", "scripts/test-identity.sh",
+                     "scripts/tests/test_rollback_baseline.py", ".github/workflows/ci.yml", "docs/GO-PORT.md"):
+            with self.subTest(path=path):
+                self.assertTrue(release.outside_image(path))
+        for path in ("Dockerfile", ".dockerignore", "go.mod", "package.json", "internal/rates/rates.go",
+                     "src/app/app.tsx", ".github/workflows/docker.yml", "scripts/rollback-baseline.py",
+                     "deploy/rehearsal/rehearsal.sh", "release/README.md", "SECURITY.md", "CHANGELOG.md"):
+            with self.subTest(path=path):
+                self.assertFalse(release.outside_image(path))
+
+    def test_every_entry_names_something_that_exists(self):
+        files = tracked()
+        for glob in release.OUTSIDE_IMAGE:
+            with self.subTest(glob=glob):
+                self.assertTrue(any(release._pattern(glob).match(f) for f in files), "a typo?")
+
+
 class OutsideImageTests(unittest.TestCase):
-    """OUTSIDE_IMAGE only holds while none of those files can reach the final image."""
+    """OUTSIDE_IMAGE only holds while none of those files can change the final image."""
 
     @staticmethod
     def stages():
-        """[(name, workdir, [(from_stage or None, sources)])] for each FROM of the Dockerfile."""
+        """[(name, image, workdir, [(from_stage or None, sources)])] for each FROM of the Dockerfile."""
         stages = []
         for line in (ROOT / "Dockerfile").read_text().splitlines():
             words = line.split()
             if words[:1] == ["FROM"]:
                 named = len(words) > 3 and words[-2].upper() == "AS"
-                stages.append([words[-1].lower() if named else str(len(stages)), "", []])
+                image = next(w for w in words[1:] if not w.startswith("--"))
+                stages.append([words[-1].lower() if named else str(len(stages)), image, "", []])
             elif words[:1] == ["WORKDIR"] and stages:
-                stages[-1][1] = words[1].rstrip("/")
+                stages[-1][2] = words[1].rstrip("/")
             elif words[:1] in (["COPY"], ["ADD"]) and stages:
                 origin = next((w.split("=", 1)[1].lower() for w in words if w.startswith("--from=")), None)
-                stages[-1][2].append((origin, [w for w in words[1:-1] if not w.startswith("--")]))
+                stages[-1][3].append((origin, [w for w in words[1:-1] if not w.startswith("--")]))
         return stages
 
     def test_none_of_them_reaches_the_final_image(self):
         stages = self.stages()
         self.assertTrue(stages)
         final = stages[-1][0]
-        workdirs = {name: workdir for name, workdir, _ in stages}
+        workdirs = {name: workdir for name, _, workdir, _ in stages}
+        paths = [f for f in tracked() if release.outside_image(f)]
+        self.assertIn("scripts/release-auto.py", paths)
         # Stages that take the whole build context (COPY . .): the final stage never is one...
-        whole = {name for name, _, copies in stages
+        whole = {name for name, _, _, copies in stages
                  for origin, sources in copies if origin is None and any(s.rstrip("/") in (".", "") for s in sources)}
         self.assertNotIn(final, whole)
-        for name, _, copies in stages:
+        for name, image, _, copies in stages:
+            # `go build` never compiles a _test.go file, so a Go builder may take them along with the
+            # package (test_go_embed_takes_no_test_file holds the one way around that).
+            go_builder = name != final and image.startswith("golang:")
             for origin, sources in copies:
                 for source in sources:
                     if origin is None and source.rstrip("/") in (".", ""):
@@ -479,15 +552,79 @@ class OutsideImageTests(unittest.TestCase):
                     else:
                         continue
                     directory = candidate.rstrip("/")
-                    for path in release.OUTSIDE_IMAGE:
+                    for path in paths:
+                        if go_builder and origin is None and path.endswith("_test.go"):
+                            continue
                         with self.subTest(stage=name, source=source, path=path):
                             self.assertFalse(fnmatch.fnmatch(path, candidate) or fnmatch.fnmatch(path, directory + "/*")
                                              or path.rsplit("/", 1)[-1] == directory)
+
+    def test_go_embed_takes_no_test_file(self):
+        files = tracked()
+        tests = [f for f in files if f.endswith("_test.go")]
+        self.assertTrue(tests)
+        for source in files:
+            if not source.endswith(".go") or source.endswith("_test.go"):
+                continue
+            here = source.rsplit("/", 1)[0] + "/" if "/" in source else ""
+            for line in (ROOT / source).read_text().splitlines():
+                if not line.startswith("//go:embed "):
+                    continue
+                for glob in line.split()[1:]:
+                    glob = glob.split(":", 1)[1] if glob.startswith("all:") else glob
+                    pattern = release._pattern(here + glob)
+                    for test in tests:
+                        with self.subTest(source=source, glob=glob, test=test):
+                            self.assertFalse(pattern.match(test) or test.startswith(here + glob.rstrip("/") + "/"))
 
     def test_dockerignore_drops_github(self):
         lines = [line.strip().rstrip("/") for line in (ROOT / ".dockerignore").read_text().splitlines()]
         if ".github" not in lines:
             self.skipTest(".dockerignore keeps .github: the guarantee is test_none_of_them_reaches_the_final_image")
+
+
+class BuildPathTests(unittest.TestCase):
+    """What builds, labels or gates the published image is never OUTSIDE_IMAGE: the publisher, the
+    local workflows and actions it calls, and every tracked file that something it runs names (a
+    script also names its neighbours by their bare name, as rehearsal.sh does its fixture.mjs). Only
+    what runs is followed: package.json names the test suites, but the build never runs them. The
+    Dockerfile is on the path; what it copies is test_none_of_them_reaches_the_final_image's."""
+
+    RUNS = (".yml", ".yaml", ".py", ".sh", ".mjs", ".mts", ".js", ".cjs")
+
+    @classmethod
+    def build_path(cls):
+        files = tracked()
+        seen, todo = ["Dockerfile", ".dockerignore"], [".github/workflows/" + release.PUBLISHER]
+        while todo:
+            path = todo.pop()
+            if path in seen:
+                continue
+            seen.append(path)
+            if not path.endswith(cls.RUNS):
+                continue
+            text = (ROOT / path).read_text(errors="replace")
+            for ref in re.findall(r"uses:\s*\./([^\s#@'\"]+)", text):
+                ref = ref.rstrip("/")
+                if ref.startswith(".github/actions/"):
+                    todo += [f for f in files if f.startswith(ref + "/")]
+                else:
+                    todo.append(ref)
+            here = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
+            for f in files:
+                named = re.search(r"(?<![\w./-])" + re.escape(f) + r"(?![\w/-])", text)
+                neighbour = (here and f.startswith(here) and "/" not in f[len(here):]
+                             and re.search(r"/" + re.escape(f[len(here):]) + r"(?![\w/-])", text))
+                if named or neighbour:
+                    todo.append(f)
+        return seen
+
+    def test_nothing_on_the_build_path_is_outside_the_image(self):
+        path = self.build_path()
+        for expected in (".github/workflows/" + release.PUBLISHER, "scripts/rollback-baseline.py",
+                         "deploy/rehearsal/rehearsal.sh", "deploy/rehearsal/fixture.mjs"):
+            self.assertIn(expected, path)
+        self.assertEqual([f for f in path if release.outside_image(f)], [])
 
 
 if __name__ == "__main__":
