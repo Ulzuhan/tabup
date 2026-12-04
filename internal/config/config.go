@@ -89,6 +89,11 @@ type Config struct {
 	OCRTimeout time.Duration
 
 	RateTimeout time.Duration
+	// RatesURL is TABUP_RATES_URL: where Frankfurter's API lives, without the
+	// trailing slash. Empty (the default) is the public one. It is there so CI
+	// can serve fixed tables; https, or http only on loopback, like the other
+	// URLs this server calls.
+	RatesURL    string
 	PushSubject string
 
 	// FooterLinks is KAICORP_FOOTER_LINKS set to anything.
@@ -149,6 +154,7 @@ func LoadFrom(lookup Lookup) (Config, error) {
 	c.OCRModel = trim("TABUP_OCR_MODEL")
 	c.OCRTimeout = msOr(env("TABUP_OCR_TIMEOUT"), 60_000)
 	c.RateTimeout = msOr(env("TABUP_RATE_TIMEOUT"), 5_000)
+	c.RatesURL = strings.TrimRight(ExternalURL(env("TABUP_RATES_URL")), "/")
 	c.PushSubject = firstNonEmpty(trim("TABUP_PUSH_SUBJECT"), "mailto:tabup@localhost")
 	c.FooterLinks = trim("KAICORP_FOOTER_LINKS") != ""
 	return c, nil

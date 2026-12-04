@@ -107,6 +107,26 @@ func TestExternalURL(t *testing.T) {
 	}
 }
 
+func TestRatesURL(t *testing.T) {
+	cases := map[string]string{
+		"":                               "", // the public API
+		"https://rates.example.com/v1/":  "https://rates.example.com/v1",
+		"https://rates.example.com":      "https://rates.example.com",
+		"http://127.0.0.1:18765/v1":      "http://127.0.0.1:18765/v1",
+		"http://rates.example.com/v1":    "", // http only on loopback
+		"https://u:p@rates.example.com/": "",
+		"not a url":                      "",
+	}
+	for in, want := range cases {
+		if got := load(t, map[string]string{"TABUP_RATES_URL": in}).RatesURL; got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	if got := load(t, nil).RatesURL; got != "" {
+		t.Errorf("unset: %q", got)
+	}
+}
+
 func TestOCRMode(t *testing.T) {
 	cases := map[string]string{"": "off", "gemma4:e2b": "local", "qwen3.5:397b-cloud": "cloud", "x:cloud": "cloud", "cloud": "cloud", "mycloud": "local"}
 	for model, want := range cases {
