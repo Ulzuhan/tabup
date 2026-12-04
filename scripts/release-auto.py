@@ -59,8 +59,11 @@ OUTSIDE_IMAGE = (
     # Renovate's settings and the automatic release itself (DEPLOYMENT.md describes it).
     "renovate.json", "DEPLOYMENT.md", ".github/workflows/release-auto.yml",
     "scripts/release-auto.py", "scripts/tests/test_release_auto.py",
-    # Tests and what only they run. ci.yml builds nothing here: docker.yml publishes on its own.
-    "**/*_test.go", "scripts/tests/**", "scripts/test-*", "scripts/run-suites.sh",
+    # Tests and what only they run (go build skips _test.go files and testdata/ directories, but
+    # internal/db/testdata/ stays out: rollback-baseline.py watches all of internal/db/).
+    # ci.yml builds nothing here: docker.yml publishes on its own.
+    "**/*_test.go", "internal/balances/testdata/**", "internal/receipts/testdata/**",
+    "internal/recurring/testdata/**", "scripts/tests/**", "scripts/test-*", "scripts/run-suites.sh",
     "scripts/fake-frankfurter.mjs", ".github/workflows/ci.yml",
     # Documentation.
     "README.md", "docs/**",
