@@ -122,6 +122,7 @@ var pagesServices = []pageService{
 	{Name: "SecretDrop", URL: "https://secret.kaicorplabs.com", Desc: "One-time secrets"},
 	{Name: "Pixelforge", URL: "https://pixel.kaicorplabs.com", Desc: "Image tools"},
 	{Name: "LinkUp", URL: "https://link.kaicorplabs.com", Desc: "Privacy short links"},
+	{Name: "TripPanel", URL: "https://trippanel.kaicorplabs.com", Desc: "Group travel itineraries"},
 }
 
 // pageSession is the session as the browser receives it: publicUser plus
