@@ -11,6 +11,7 @@ const SERVICES = [
   { name: "SecretDrop", url: "https://secret.kaicorplabs.com", slug: "secretdrop", desc: "One-time secrets" },
   { name: "Pixelforge", url: "https://pixel.kaicorplabs.com", slug: "pixelforge", desc: "Image tools" },
   { name: "LinkUp", url: "https://link.kaicorplabs.com", slug: "linkup", desc: "Privacy short links" },
+  { name: "TripPanel", url: "https://trippanel.kaicorplabs.com", slug: "trippanel", desc: "Group travel itineraries" },
 ];
 
 export function KaiCorpAppSwitcher({
