@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-06 — 0.8.5: TripPanel in the app switcher and footer
+
+- The KaiCorp app switcher and the footer list TripPanel
+  (`trippanel.kaicorplabs.com`), after LinkUp, as the KaiCorp Labs home page
+  does. Signed in, the switcher link carries `/?sso=1` like the other tools.
+- Both copies of the list change together: the Go one in
+  `internal/httpapi/pages_render.go`, which draws the switcher and the footer
+  before React loads, and the React components in `src/components/`, which
+  draw them afterwards.
+- No change to the data: nothing under `internal/db/` changed, nor the API,
+  sessions or runtime configuration.
+- Released by hand because the change reaches the image, which the automatic
+  release counts as human; from here it goes back to Renovate's updates.
+  `release/deploy.json` stays `auto`.
+
 ## 2026-12-04 — 0.8.4: CI no longer asks the public rate API
 
 - No change for anybody using TabUp, and none to the data: nothing under
