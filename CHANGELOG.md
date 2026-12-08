@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-08 — 0.8.6: dependency updates from Renovate
+
+Dependency updates that Renovate merged after CI passed. No change to
+TabUp's own code, database schema, API, sessions or runtime
+configuration. `release/deploy.json` is `auto`.
+
+- Update actions/setup-node action to v7.2.0 (#43)
+- Update menores y parches (#44)
+
 ## 2026-12-06 — 0.8.5: TripPanel in the app switcher and footer
 
 - The KaiCorp app switcher and the footer list TripPanel
