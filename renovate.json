@@ -1,16 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "github>Ulzuhan/kaicorplabs-ci:renovate-preset.json"
   ],
-  "timezone": "Europe/Madrid",
-  "schedule": [
-    "before 8am on monday"
-  ],
-  "labels": [
-    "dependencias"
-  ],
-  "prConcurrentLimit": 3,
   "constraints": {
     "npm": "^11.13.0"
   },
