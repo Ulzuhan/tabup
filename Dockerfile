@@ -33,7 +33,7 @@ COPY --from=assets /app/internal/web/messages.json ./internal/web/messages.json
 # below still means what it says without a tzdata package in the image.
 RUN CGO_ENABLED=0 go build -trimpath -tags timetzdata -ldflags="-s -w" -o /out/tabup ./cmd/tabup
 
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS runtime
 # NODE_ENV=production is what makes the session cookie Secure, as in the Node image.
 # TZ is explicit because the day an expense is filed under follows the process time
 # zone; the Node image ran in UTC without saying so.
