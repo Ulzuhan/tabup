@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-14 — 0.9.0 · Shared expenses in four languages
+
+- Explore a weekend in Lisbon on the landing page. Switch between expenses
+  and suggested payments, simulate settling the group and reset the example.
+- See what you owe and what others owe you, grouped by currency. Filter
+  groups by their settlement status and review recurring costs.
+- Select a suggested payment to open an editable draft. Recording it updates
+  the balance while keeping everyone's original share visible in the group
+  and the printable report.
+- Use TabUp in English, Spanish, French or German. Switching languages keeps
+  the current group and unsaved form entries open.
+- Group links, the database schema, API and runtime configuration are unchanged.
+
 ## 2026-12-14 — 0.8.7 · Shared navigation
 
 - Use the shared KaiCorp app switcher in four languages. Keep language and
