@@ -10,7 +10,7 @@
   the class lists of the UI kit are in ui.html and the icons in icons.html.
 */}}
 {{define "document"}}<!DOCTYPE html>
-<html lang="{{.Lang}}"{{if .Theme}} data-theme="{{.Theme}}"{{end}} class="h-full antialiased{{if eq .Theme "light"}} kc-light{{end}}"><head>
+<html lang="{{.Lang}}"{{if .Theme}} data-theme="{{.Theme}}"{{end}} class="h-full antialiased{{if eq .Theme "light"}} kc-light{{end}}" data-kc-host="tabup"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 {{range .Assets.Fonts}}<link rel="preload" href="{{.}}" as="font" type="font/woff2" crossorigin="">

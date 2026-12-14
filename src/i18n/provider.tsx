@@ -2,7 +2,8 @@
 
 import { createContext, useContext, useMemo } from "react";
 import { MESSAGES, es } from "./messages";
-import { DEFAULT_LOCALE, LOCALE_COOKIE, type Locale } from "./config";
+import { choose } from "../suite/ToolHeader";
+import { DEFAULT_LOCALE, type Locale } from "./config";
 
 type Messages = typeof es;
 
@@ -134,9 +135,6 @@ export function useIntlLocale(): string {
   return useLocale() === "es" ? "es-ES" : "en-GB";
 }
 
-/** Persists the choice and reloads, so the server renders with the new language too. */
 export function setLocale(locale: Locale) {
-  const year = 60 * 60 * 24 * 365;
-  document.cookie = `${LOCALE_COOKIE}=${locale}; path=/; max-age=${year}; samesite=lax`;
-  window.location.reload();
+  choose(locale);
 }

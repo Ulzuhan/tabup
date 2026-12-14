@@ -111,11 +111,11 @@ func TestPagesLandmarksAndLanguage(t *testing.T) {
 		}
 	}
 	c := page(t, ts, "/login", "tabup_locale=es; tabup_theme=light")
-	if !strings.Contains(c.body, `<html lang="es" data-theme="light" class="h-full antialiased kc-light">`) {
+	if !strings.Contains(c.body, `<html lang="es" data-theme="light" class="h-full antialiased kc-light" data-kc-host="tabup">`) {
 		t.Errorf("language and theme from cookies: %.200s", c.body)
 	}
 	c = page(t, ts, "/login", "tabup_locale=fr; tabup_theme=blue")
-	if !strings.Contains(c.body, `<html lang="en" class="h-full antialiased">`) {
+	if !strings.Contains(c.body, `<html lang="en" class="h-full antialiased" data-kc-host="tabup">`) {
 		t.Errorf("unknown cookies fall back: %.200s", c.body)
 	}
 }
