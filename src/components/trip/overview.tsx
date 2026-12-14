@@ -1,11 +1,12 @@
 "use client";
 
 import { CloudOff } from "lucide-react";
-import type { Balance, Member } from "@/lib/types";
+import { expenseTotals } from "@/lib/balances";
+import type { Balance, Member, Expense } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { CategoryIcon, categoryTint, useCategoryName } from "@/components/category-icon";
 import { MemberAvatar } from "@/components/member-avatar";
-import { Money, currencySymbol, useAmountFormatter } from "@/components/money";
+import { Money, useAmountFormatter } from "@/components/money";
 import { useT, usePlural } from "@/i18n/provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -100,7 +101,7 @@ export function TripTotal({
 
   return (
     <Card className="tb-total-card edge-light mb-4">
-      <CardContent className="py-1 text-center">
+      <CardContent className="py-1">
         <p className="text-xs tracking-wider text-muted-foreground uppercase">
           {personal
             ? yourBalance > 0
@@ -116,7 +117,7 @@ export function TripTotal({
             personal && (yourBalance > 0 ? "text-success" : "text-destructive")
           )}
         >
-          <Money amount={personal ? Math.abs(yourBalance) : total} currency={currency} />
+          <Money amount={personal ? Math.abs(yourBalance) : settled ? 0 : total} currency={currency} />
         </p>
         {expenseCount > 0 && (
           <p className="tabular mt-1 text-sm text-muted-foreground">
@@ -136,42 +137,31 @@ export function TripTotal({
   );
 }
 
-export function BalancesCard({
-  balances,
-  members,
-  currency,
-}: {
+export function BalancesCard({ balances, expenses, members, currency }: {
   balances: Pick<Balance, "memberId" | "balance">[];
+  expenses: Expense[];
   members: Member[];
   currency: string;
 }) {
   const t = useT();
-  if (balances.length === 0) return null;
-
-  return (
-    <Card className="tb-balance-card mb-4">
-      <CardContent className="space-y-2.5">
-        <h2 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-          {t("trip.balances")}
-        </h2>
-        {balances.map((b) => {
-          const member = members.find((m) => m.id === b.memberId);
-          return (
-            <div key={b.memberId} className="flex items-center gap-2.5">
-              <MemberAvatar emoji={member?.emoji} name={member?.name} size="sm" />
-              <span className="min-w-0 flex-1 truncate text-sm">{member?.name}</span>
-              <Money
-                amount={b.balance}
-                currency={currency}
-                signed
-                className="text-sm font-medium"
-              />
-            </div>
-          );
-        })}
-      </CardContent>
-    </Card>
-  );
+  if (!balances.length) return null;
+  const original = expenseTotals({ members, expenses });
+  return <section className="tu-breakdown-table">
+    <h2>{t("demo.view")}</h2>
+    <div className="tu-cols" aria-hidden>
+      <span>{t("demo.person")}</span><span>{t("demo.paid")}</span>
+      <span>{t("demo.share")}</span><span>{t("trip.balance")}</span>
+    </div>
+    {balances.map(({ memberId: id, balance }) => {
+      const member = members.find(m => m.id === id);
+      return <div className="tu-data" key={id}>
+        <div><MemberAvatar emoji={member?.emoji} name={member?.name} size="sm"/>{member?.name}</div>
+        <div><small>{t("demo.paid")}</small><Money currency={currency} amount={original.get(id)?.totalPaid ?? 0}/></div>
+        <div><small>{t("demo.share")}</small><Money currency={currency} amount={original.get(id)?.totalShare ?? 0}/></div>
+        <div><small>{t("trip.balance")}</small><Money signed currency={currency} amount={balance}/></div>
+      </div>;
+    })}
+  </section>;
 }
 
 export function CategoryBreakdown({
@@ -183,7 +173,7 @@ export function CategoryBreakdown({
   total: number;
   currency: string;
 }) {
-  const fmt = useAmountFormatter();
+  const fmt = useAmountFormatter(currency);
   const t = useT();
   const categoryName = useCategoryName();
   if (breakdown.length === 0) return null;
@@ -203,7 +193,6 @@ export function CategoryBreakdown({
                 <span className="min-w-0 flex-1 truncate">{categoryName(catId)}</span>
                 <span className="tabular text-muted-foreground">{pct.toFixed(0)}%</span>
                 <span className="tabular w-20 text-right">
-                  {currencySymbol(currency)}
                   {fmt(amount)}
                 </span>
               </div>

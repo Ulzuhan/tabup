@@ -38,7 +38,7 @@ export function useLocale(): Locale {
 /**
  * Translation function.
  *
- * Falls back to Spanish for a key missing at runtime rather than rendering the raw
+ * Falls back to English for a key missing at runtime rather than rendering the raw
  * path: an untranslated string is bad, "trip.totalSpent" on screen is worse.
  */
 export function useT() {
@@ -132,7 +132,7 @@ export function usePlural() {
  * the same to everyone reading the same trip.
  */
 export function useIntlLocale(): string {
-  return useLocale() === "es" ? "es-ES" : "en-GB";
+  return { es: "es-ES", en: "en-GB", fr: "fr-FR", de: "de-DE" }[useLocale()];
 }
 
 export function setLocale(locale: Locale) {

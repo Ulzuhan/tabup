@@ -153,7 +153,7 @@ export function ExpenseDialog({
                 value={draft.currency}
                 onValueChange={(v) => setDraft({ currency: String(v) })}
               >
-                <SelectTrigger className="h-14 w-28">
+                <SelectTrigger aria-label={t("createTrip.currency")} className="h-14 w-28">
                   {/* SelectValue renders the raw value; without this the trigger shows
                       "EUR" while the list shows "€ EUR". */}
                   <SelectValue>
@@ -375,7 +375,7 @@ function SplitEditor({
   currency: string;
   toggleSplit: (id: string) => void;
 }) {
-  const fmt = useAmountFormatter();
+  const fmt = useAmountFormatter(currency);
   const t = useT();
   const included = members.filter((m) => draft.splitAmong.includes(m.id));
 
@@ -498,7 +498,7 @@ function SplitEditor({
               {/* The point of all this: what it actually costs them. */}
               {inSplit && (
                 <span className="w-20 shrink-0 text-right text-sm text-muted-foreground tabular">
-                  {total > 0 ? `${currencySymbol(currency)}${fmt(share(m.id))}` : "—"}
+                  {total > 0 ? fmt(share(m.id)) : "—"}
                 </span>
               )}
             </div>
@@ -512,8 +512,8 @@ function SplitEditor({
             {draft.splitMode === "percent"
               ? t("expense.ofHundred", { sum: round2(sum) })
               : t("expense.ofTotal", {
-                  sum: `${currencySymbol(currency)}${fmt(sum)}`,
-                  total: `${currencySymbol(currency)}${fmt(total)}`,
+                  sum: fmt(sum),
+                  total: fmt(total),
                 })}
           </span>
 
@@ -533,7 +533,7 @@ function SplitEditor({
                 amount:
                   draft.splitMode === "percent"
                     ? `${Math.abs(off)}%`
-                    : `${currencySymbol(currency)}${fmt(Math.abs(off))}`,
+                    : fmt(Math.abs(off)),
               })}
               {` — ${t("expense.fix")}`}
             </button>

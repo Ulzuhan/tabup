@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { calculateBalances, calculateSettlements, expenseShares } from "@/lib/balances";
-import { CURRENCIES } from "@/lib/types";
+import { calculateBalances, calculateSettlements, expenseShares, expenseTotals } from "@/lib/balances";
+import { moneyFormatter } from "@/components/money";
 import type { TripData } from "@/components/trip/types";
 import { PrintButton } from "./print-button";
 import { useIntlLocale, useLocale } from "@/i18n/provider";
@@ -41,15 +41,10 @@ export default function PrintPage({ id }: { id: string }) {
   if (!trip) return <div className="mx-auto w-full max-w-3xl flex-1 p-8" aria-busy="true" />;
 
   const balances = calculateBalances(trip);
+  const original = expenseTotals(trip);
   const settlements = calculateSettlements(trip);
   const total = trip.expenses.reduce((sum, e) => sum + e.amountBase, 0);
-  const symbol = CURRENCIES.find((c) => c.code === trip.currency)?.symbol ?? trip.currency;
-
-  const money = (n: number) =>
-    `${symbol}${new Intl.NumberFormat(intl, {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(n)}`;
+  const money = moneyFormatter(intl, trip.currency);
   const day = (ms: number) => new Date(ms).toLocaleDateString(intl);
   const name = (memberId: string) =>
     trip.members.find((m) => m.id === memberId)?.name ?? memberId;
@@ -64,13 +59,18 @@ export default function PrintPage({ id }: { id: string }) {
       <style>{`
         @media print {
           @page { margin: 16mm; }
-          .no-print { display: none !important; }
+          .no-print, .kn, .tu-footer { display: none !important; }
           body { background: #fff !important; }
           .sheet { box-shadow: none !important; margin: 0 !important; padding: 0 !important; }
           table { break-inside: auto; }
           tr { break-inside: avoid; break-after: auto; }
           thead { display: table-header-group; }
           .print-exact { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+        }
+        @media screen {
+          .sheet .tu-scroll { overflow-x: auto; }
+          .sheet header { flex-wrap: wrap; }
+          .sheet { min-width: 0; overflow-wrap: anywhere; }
         }
         .sheet { color: #16171d; background: #fff; }
         .sheet h1 { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
@@ -87,7 +87,7 @@ export default function PrintPage({ id }: { id: string }) {
         .sheet .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
       `}</style>
 
-      <div className="sheet mx-auto w-full max-w-3xl p-8">
+      <main className="sheet mx-auto w-full max-w-3xl p-4 sm:p-8">
         <div className="no-print mb-6 flex items-center justify-between">
           <a href={`/trip/${id}`} className="text-sm text-[#6b6f80] underline">
             ← {trip.name}
@@ -118,7 +118,7 @@ export default function PrintPage({ id }: { id: string }) {
         )}
 
         <h2>{text.expenses}</h2>
-        <table>
+        <div className="tu-scroll"><table>
           <thead>
             <tr>
               <th>{text.date}</th>
@@ -153,7 +153,7 @@ export default function PrintPage({ id }: { id: string }) {
                       {money(e.amountBase)}
                       {e.currency !== trip.currency && (
                         <span className="block text-[11px] text-[#6b6f80]">
-                          {e.amount.toFixed(2)} {e.currency}
+                          {moneyFormatter(intl, e.currency)(e.amount)}
                         </span>
                       )}
                     </td>
@@ -166,12 +166,12 @@ export default function PrintPage({ id }: { id: string }) {
                 );
               })}
           </tbody>
-        </table>
+        </table></div>
 
         {trip.payments.length > 0 && (
           <>
             <h2>{text.payments}</h2>
-            <table>
+            <div className="tu-scroll"><table>
               <thead>
                 <tr>
                   <th>{text.date}</th>
@@ -190,16 +190,16 @@ export default function PrintPage({ id }: { id: string }) {
                       <td>{name(p.from)}</td>
                       <td>{name(p.to)}</td>
                       <td>{p.note ?? ""}</td>
-                      <td className="num">{money(p.amount)}</td>
+                      <td className="num">{moneyFormatter(intl, p.currency ?? trip.currency)(p.amount)}</td>
                     </tr>
                   ))}
               </tbody>
-            </table>
+            </table></div>
           </>
         )}
 
         <h2>{text.balances}</h2>
-        <table>
+        <div className="tu-scroll"><table>
           <thead>
             <tr>
               <th>{text.person}</th>
@@ -212,22 +212,22 @@ export default function PrintPage({ id }: { id: string }) {
             {balances.map((b) => (
               <tr key={b.memberId}>
                 <td>{name(b.memberId)}</td>
-                <td className="num">{money(b.totalPaid)}</td>
-                <td className="num">{money(b.totalShare)}</td>
+                <td className="num">{money(original.get(b.memberId)!.totalPaid)}</td>
+                <td className="num">{money(original.get(b.memberId)!.totalShare)}</td>
                 <td className="num font-medium">
-                  {b.balance > 0.01 ? "+" : b.balance < -0.01 ? "−" : ""}
+                  {b.balance >= 0.01 ? "+" : b.balance <= -0.01 ? "−" : ""}
                   {money(Math.abs(b.balance))}
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
 
         <h2>{text.settlements}</h2>
         {settlements.length === 0 ? (
           <p className="text-[13px]">{text.settled}</p>
         ) : (
-          <table>
+          <div className="tu-scroll"><table>
             <tbody>
               {settlements.map((s, i) => (
                 <tr key={i}>
@@ -238,13 +238,13 @@ export default function PrintPage({ id }: { id: string }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
 
         <p className="mt-8 text-[11px] text-[#9a9db0]">
           TabUp · {new Date().toLocaleDateString(intl)}
         </p>
-      </div>
+      </main>
     </>
   );
 }

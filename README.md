@@ -4,25 +4,24 @@
 [![Container image](https://github.com/Ulzuhan/tabup/actions/workflows/docker.yml/badge.svg)](https://github.com/Ulzuhan/tabup/pkgs/container/tabup)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Shared expense tracking for trips: who paid what, in which currency, and who owes whom
-at the end. Multi-currency, uneven splits, settle-up payments and CSV export.
+Track shared expenses on trips, at home or as a couple. TabUp shows what each person paid,
+how much they owe and which payments will settle the group. You can split costs unevenly,
+record expenses in different currencies and export a CSV or print a report.
 
-Every trip belongs to an account, and the people it splits between are `members` — which
-is a different thing. An account is who may *open* a trip; a member is a column in its
-arithmetic. Most members at a real table will never register here, and that is fine: a
-member can be a bare name, and it can be tied to an account later.
+![An interactive example of a weekend in Lisbon](docs/screenshots/landing.png)
 
 <p align="center">
-  <img src="docs/screenshots/trip-dark.png" width="270" alt="A trip's overview: your balance, who owes what, spending pace against a budget, and where the money went by category">
-  <img src="docs/screenshots/expenses-dark.png" width="270" alt="The expense list: amounts in baht with their euro equivalent underneath, grouped by day">
-  <img src="docs/screenshots/expense-light.png" width="270" alt="Adding an expense: an amount, who paid, and nothing else required">
-</p>
-<p align="center">
-  <img src="docs/screenshots/settle-light.png" width="270" alt="Settling up: the smallest set of payments that clears every debt">
-  <img src="docs/screenshots/home-dark.png" width="270" alt="The list of groups, each showing whether you are owed money or owe it">
+  <img src="docs/screenshots/home-dark.png" width="260" alt="Your groups with outstanding and settled balances">
+  <img src="docs/screenshots/trip-dark.png" width="260" alt="Suggested payments for the Lisbon group">
+  <img src="docs/screenshots/expenses-dark.png" width="260" alt="What each person paid, their share and the balance">
 </p>
 
-<p align="center"><sub>A trip run in euros with expenses paid in baht. Everything above is invented.</sub></p>
+The Lisbon example uses fictional expenses. See the forms for
+[adding an expense](docs/screenshots/expense-light.png) and
+[recording a payment](docs/screenshots/settle-light.png) in light mode.
+
+Every group belongs to an account. Its members are the people who share the expenses.
+You can add someone by name and link an account later if they need access.
 
 ---
 
@@ -577,27 +576,16 @@ ids.
 
 ## Languages
 
-Spanish and English, chosen from the header. The choice lives in a cookie; without one
-the browser's `Accept-Language` decides, falling back to Spanish.
+Choose English, Spanish, French or German in the header. On the home page, a link
+such as `/?lang=fr` selects the language. TabUp remembers it in local storage and
+a cookie so the Go pages and the React interface agree. English is the default.
+Group and invitation links keep their original paths. Switching languages preserves
+the current group, selected tab and unsaved form fields.
 
-Deliberately **not** the sub-path routing Next's own guide recommends (`/es/trip/abc`).
-People have trip links saved and pasted into group chats, and prefixing every route
-would break every one of them — for a two-language app that is a bad trade.
-
-**Refusals from the server are codes, not sentences.** They used to be English prose
-written in a route file and shown verbatim — so a Spanish app answered "Only whoever added
-it, or the trip owner, can change that", in the middle of a screen with no other English
-on it, at the one moment somebody is already annoyed that a thing did not work. Now a
-refusal carries `code`, the client turns it into a sentence from the message tree, and the
-English text travels beside it as the developer-facing half: it is what curl shows, what
-the error log records and what a test asserts on. A code this build has never heard of
-reads as "something went wrong" rather than as the code itself.
-
-Spanish is the source of truth in `src/i18n/messages.ts` and its shape defines the
-type, so a key missing from English is a compile error rather than an untranslated
-string appearing in front of someone. Plurals go through `Intl.PluralRules` (`key_one`
-/ `key_other`), because "1 gastos" is exactly the kind of detail that makes an app feel
-unfinished.
+The Spanish catalog in `src/i18n/messages.ts` defines the keys. TypeScript checks
+the other languages and the Go tests compare placeholders. The build generates
+`internal/web/messages.json` for the server. The client translates error codes
+and formats numbers, dates and plurals with Intl.
 
 ## Offline and installing
 
@@ -952,4 +940,3 @@ scripts/                the HTTP suites and their launchers
 
 `internal/httpapi/authorize.go` exists so that adding an endpoint without an access check is
 a visible omission rather than an easy accident. More in [docs/GO-PORT.md](docs/GO-PORT.md).
-

@@ -216,7 +216,7 @@ export function SettleDialog({
                 value={draft.currency || currency}
                 onValueChange={(v) => setDraft({ currency: String(v) })}
               >
-                <SelectTrigger className="h-11 w-28">
+                <SelectTrigger aria-label={t("createTrip.currency")} className="h-11 w-28">
                   <SelectValue>
                     {(value) => {
                       const c = CURRENCIES.find((x) => x.code === value);

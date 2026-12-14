@@ -10,7 +10,7 @@
  * depend on what the page happens to look like at that moment.
  */
 
-import { currencySymbol } from "@/components/money";
+import { moneyFormatter } from "@/components/money";
 
 interface SummaryInput {
   tripName: string;
@@ -37,14 +37,8 @@ const DANGER = "#f2645a";
 
 
 export function renderSummary(input: SummaryInput): HTMLCanvasElement {
-  // From the one list the rest of the app uses. This file kept its own table of
-  // seven, so a trip in bahts was shared as "THB" and shown as "฿" everywhere else.
-  const symbol = currencySymbol(input.currency);
-  const money = (n: number) =>
-    `${symbol}${new Intl.NumberFormat(input.locale, {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(Math.abs(n))}`;
+  const format = moneyFormatter(input.locale, input.currency);
+  const money = (n: number) => format(Math.abs(n));
 
   const W = 1080;
   const PAD = 72;

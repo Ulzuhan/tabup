@@ -1,213 +1,110 @@
-/* GENERADO por kaicorplabs/tools/sync-theme.sh — NO EDITAR AQUÍ.
-   El original está en el repo kaicorplabs (theme/landing-polish.css). */
-/*
- * Shared KaiCorp product-page polish.
- *
- * This file is copied verbatim across the five standalone apps. It deliberately
- * consumes each product's own --primary or --accent, so the family resemblance
- * comes from composition, light and material rather than one forced palette.
- */
-.kc-product-landing {
-  --kc-product-accent: var(--primary, var(--accent));
-  position: relative;
-  isolation: isolate;
-  overflow: clip;
-  background:
-    radial-gradient(54rem 34rem at 76% 3rem, color-mix(in oklch, var(--kc-product-accent) 12%, transparent), transparent 72%),
-    radial-gradient(34rem 28rem at 4% 42rem, color-mix(in oklch, var(--kc-product-accent) 7%, transparent), transparent 74%);
+body {min-height:100dvh}
+button:not(:disabled),[role=button]:not([aria-disabled=true]) {cursor:pointer}
+.tu-wrap,.kc-workspace {width:min(1220px,92%);margin-inline:auto}
+.tu-landing {flex:1}
+.tu-hero {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.07fr);gap:5%;align-items:center;padding-block:clamp(48px,5.6vw,88px)}
+.tu-kicker {display:flex;align-items:center;gap:12px;font:550 .745rem/1.4 var(--kc-font-mono);text-transform:uppercase;letter-spacing:.11em;color:var(--muted-foreground)}
+.tu-kicker:before {content:"";width:23px;height:10px;transform:skewX(-24deg);background:repeating-linear-gradient(90deg,var(--primary) 0 2px,transparent 2px 5px)}
+.tu-pitch h1 {margin-top:22px;font-size:clamp(2.55rem,4.32vw,4.02rem);line-height:1.055;letter-spacing:-.066em;font-weight:700;text-wrap:balance}
+.tu-pitch h1 span {color:transparent;background:linear-gradient(105deg,light-dark(#036344,#a0f8cb),var(--primary) 53%,light-dark(#005e79,#50cde3));background-clip:text;-webkit-background-clip:text}
+:lang(de) .tu-pitch h1,:lang(fr) .tu-pitch h1 {font-size:clamp(2.35rem,3.85vw,3.65rem)}
+.tu-lead {margin-top:24px;max-width:32rem;font-size:clamp(1.1rem,1.48vw,1.325rem);line-height:1.52;text-wrap:pretty;color:var(--muted-foreground)}
+.tu-actions {display:flex;align-items:center;gap:15px 24px;flex-wrap:wrap;margin-top:30px;font-weight:550;color:var(--muted-foreground)}
+.tu-actions a:hover,.tu-footer a:hover {text-decoration:underline;text-underline-offset:4px}
+.tu-actions a.tu-start {display:inline-flex;align-items:center;justify-content:center;gap:12px;padding:0 22px;min-height:50px;font-size:1.04rem;border-radius:10px;background:var(--primary);color:var(--primary-foreground);text-decoration:none;transition:background .18s}
+.tu-start:hover {background:color-mix(in srgb,var(--primary) 88%,var(--foreground))}
+.tu-hint {margin-top:14px;font-size:.88rem;max-width:25rem;color:var(--muted-foreground)}
+.tu-ticket {overflow:hidden;border:1px solid var(--border);border-radius:20px;background:var(--card);box-shadow:0 18px 50px #0307120d;font-variant-numeric:tabular-nums}
+.tu-scene {display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:22px 5%;min-height:clamp(170px,13vw,204px);color:white;background:linear-gradient(90deg,#10192f 0%,#10182cdc 29%,#0f162900 64%),url(/lisbon.svg) right center / cover no-repeat}
+.tu-tag {display:inline-flex;align-items:center;gap:7px;font:600 .69rem/1 var(--kc-font-mono);letter-spacing:.11em;text-transform:uppercase;color:#acffdb}
+.tu-tag:before {content:"";width:6px;height:6px;border-radius:50%;background:#65ecc2}
+.tu-scene h2 {text-shadow:0 1px 3px #10182c;display:flex;gap:6px;align-items:center;line-height:1.2;font-size:1.12rem;margin:13px 0 2px;letter-spacing:-.015em;font-weight:600}
+.tu-scene strong {font:700 clamp(2.3rem,3.6vw,3.3rem)/1.14 var(--kc-font-display);letter-spacing:-.05em}
+.tu-scene p {margin-top:4px;color:#e1eaf6;font-size:.9rem}
+.tu-ledger {padding:10px 5% 22px}
+.tu-heading,.tu-transfer,.tu-person,.tu-heading button,.tu-settle,.tu-item span,.tu-shares {display:flex;align-items:center;gap:10px}
+.tu-heading {justify-content:space-between;min-height:54px;gap:6px}
+.tu-heading h3,.tu-suggestions h2 {font-size:1.18rem;font-weight:650;letter-spacing:-.03em;line-height:1.12}
+.tu-heading button {min-height:42px;gap:7px;color:var(--primary);font-size:.89rem;font-weight:550}
+.tu-heading button:hover {text-decoration:underline;text-underline-offset:3px}
+.tu-lines {min-height:120px}
+.tu-transfer,.tu-item {min-height:60px;border-top:1px solid var(--border);gap:clamp(12px,2vw,28px);font-weight:550}
+.tu-transfer>svg,.tu-item>span:nth-child(2) {color:var(--muted-foreground)}
+.tu-transfer>strong,.tu-item strong {margin-left:auto;font-size:1.09rem;font-weight:640}
+.tu-transfer>strong {color:var(--primary)}
+.tu-person {min-width:20%}
+.tu-person b {width:34px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;color:#13322e;background:#9cecca;font-size:.9rem;font-weight:680}
+.tu-person b[data-initial=B] {background:#ffd3a4;color:#5c3016}
+.tu-person b[data-initial=C] {background:#c3c3ff;color:#302761}
+.tu-item {display:grid;grid-template-columns:1.65fr 1fr auto;min-height:40px;font-size:.92rem;gap:6px}
+.tu-item svg {color:var(--primary)}
+.tu-item strong {font-size:.95rem}
+.tu-item span:last-of-type {justify-content:flex-end;padding-right:14px}
+.tu-settle,.tu-shares {margin-top:13px;width:100%;justify-content:center;min-height:44px;color:var(--primary);border-radius:10px;background:var(--mint-bg);border:1px solid var(--mint-line);font-size:.95rem;font-weight:600}
+.tu-settle:hover {background:color-mix(in srgb,var(--primary) 18%,transparent)}
+.tu-shares {gap:6px 14px;flex-wrap:wrap;font-size:.88rem;font-weight:450;padding:7px}
+.tu-done {display:grid;justify-items:center;align-content:center;gap:4px;min-height:120px;color:var(--primary);border-top:1px solid var(--border)}
+.tu-done span {color:var(--muted-foreground);font-size:.95rem}
+.tu-benefits {display:grid;grid-template-columns:repeat(3,1fr);column-gap:5%;border-top:1px solid var(--border);padding-block:36px 50px}
+.tu-benefits span {display:grid;place-items:center;width:40px;height:40px;border-radius:12px;border:1px solid var(--mint-line);color:var(--primary);background:var(--mint-bg)}
+.tu-benefits h2 {font-size:1.28rem;margin-block:14px 6px;letter-spacing:-.035em;font-weight:680;line-height:1.1}
+.tu-benefits p {max-width:350px;font-size:1.025rem;line-height:1.47;color:var(--muted-foreground)}
+.tu-footer {margin-top:auto;border-top:1px solid var(--border);font-size:.9rem;color:var(--muted-foreground)}
+.tu-footer :is(div,nav,a) {display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:6px}
+.tu-footer div {padding-block:21px;gap:12px 20px;justify-content:space-between}
+.tu-footer nav {gap:6px 16px}
+.tu-footer strong {color:var(--foreground);font-weight:630}
+.tu-footer img {margin-right:5px}
+.tu-landing :focus-visible,.tu-footer a:focus-visible,.kc-workspace :focus-visible {outline:2px solid var(--primary);outline-offset:3px}
+@media(max-width:1140px){
+  .tu-footer div {justify-content:center}
+  .tu-footer nav {order:3;width:100%}
+  .tu-scene {background-size:cover}
 }
-
-.kc-product-landing::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 auto;
-  height: 42rem;
-  pointer-events: none;
-  opacity: 0.26;
-  mask-image: linear-gradient(to bottom, black, transparent);
-  background-image:
-    linear-gradient(color-mix(in oklch, var(--kc-product-accent) 13%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in oklch, var(--kc-product-accent) 13%, transparent) 1px, transparent 1px);
-  background-size: 4rem 4rem;
+@media(max-width:920px){
+  .tu-hero {grid-template-columns:100%;gap:36px;padding-block:42px;max-width:640px;margin:auto}
+  .tu-scene {min-height:185px}
+  .tu-pitch h1,:lang(fr) .tu-pitch h1,:lang(de) .tu-pitch h1 {font-size:clamp(2rem,8.5vw,3.65rem)}
+  .tu-lead {max-width:36rem;margin-top:18px}
+  .tu-actions {margin-top:23px}
 }
-
-.kc-product-landing > section:first-child,
-.kc-product-landing > main > section:first-child {
-  max-width: 72rem;
-  min-height: min(46rem, calc(100svh - 4rem));
-  display: grid;
-  align-items: center;
-  padding-block: clamp(4rem, 9vw, 7rem);
+@media(max-width:680px){
+  .tu-hero {padding-block:32px;gap:30px}
+  .tu-pitch h1 {margin-top:16px}
+  .tu-benefits {grid-template-columns:1fr;gap:24px;padding-block:28px}
+  .tu-benefits>div {display:grid;grid-template-columns:auto 1fr;gap:5px 14px}
+  .tu-benefits span {grid-row:span 2}
+  .tu-benefits h2 {margin:0;font-size:1.15rem}
+  .tu-benefits p {font-size:.96rem;max-width:none}
+  .tu-footer div {font-size:.81rem}
+  .tu-footer nav {gap:10px 14px}
 }
-
-.kc-product-landing > section:first-child > .grid,
-.kc-product-landing > main > section:first-child > .grid {
-  gap: clamp(3rem, 7vw, 7rem);
+@media(max-width:525px){
+  .tu-scene {background-image:linear-gradient(90deg,#10192ff5,#10182cba 48%,transparent 82%),url(/lisbon.svg);min-height:150px;padding-block:14px}
+  .tu-scene h2 {font-size:1rem;max-width:65%;margin-top:9px}
+  .tu-scene h2 svg,.tu-heading svg {display:none}
+  .tu-scene strong {font-size:2.1rem}
+  .tu-scene p {font-size:.81rem}
+  .tu-person {gap:6px;font-size:.9rem}
+  .tu-person b {width:27px;font-size:.79rem}
+  .tu-ledger {padding:6px 4% 15px}
+  .tu-heading h3 {font-size:1rem}
+  .tu-heading button {font-size:.82rem;text-align:right}
+  .tu-transfer {min-height:53px;gap:10px}
+  .tu-transfer>strong {font-size:.96rem}
+  .tu-lines,.tu-done {min-height:106px}
+  .tu-shares {font-size:.8rem;gap:12px}
+  .tu-shares strong {display:block}
+  .tu-item {font-size:.84rem}
+  .tu-item span {gap:5px}
+  .tu-actions {font-size:.94rem;column-gap:16px}
+  .tu-actions a.tu-start {padding:0 16px;font-size:1rem}
 }
-
-.kc-product-landing > section:first-child h1,
-.kc-product-landing > main > section:first-child h1 {
-  max-width: 13ch;
-  font-size: clamp(2.85rem, 5vw, 4.8rem);
-  line-height: 0.98;
-  letter-spacing: -0.055em;
+@media(max-width:365px){
+  .tu-actions {gap:8px 13px}
+  .tu-actions a.tu-start {min-height:46px;padding:0 12px;font-size:.93rem}
+  .tu-item svg {display:none}
+  .tu-transfer {gap:7px}
 }
-
-.kc-product-landing > section:first-child p,
-.kc-product-landing > main > section:first-child p {
-  max-width: 38rem;
-}
-
-.kc-product-landing > section:first-child span[class*="rounded-full"],
-.kc-product-landing > main > section:first-child span[class*="rounded-full"] {
-  border-radius: 0;
-  border: 0;
-  border-left: 2px solid var(--kc-product-accent);
-  background: transparent;
-  padding: 0 0 0 0.7rem;
-  font-family: var(--kc-font-mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.kc-product-landing .kc-card-grid {
-  gap: 1rem;
-}
-
-.kc-product-landing .kc-card-grid > * {
-  position: relative;
-  min-height: 12rem;
-  overflow: hidden;
-  border: 1px solid color-mix(in oklch, var(--kc-product-accent) 10%, var(--border, #2a2a3a));
-  border-radius: 1rem;
-  padding: 1.35rem;
-  background:
-    linear-gradient(145deg, color-mix(in oklch, var(--kc-product-accent) 7%, transparent), transparent 46%),
-    color-mix(in oklch, var(--card, var(--surface, #15151e)) 82%, transparent);
-  box-shadow:
-    inset 0 1px 0 color-mix(in oklch, white 5%, transparent),
-    0 18px 50px color-mix(in oklch, black 18%, transparent);
-  transition: transform 180ms ease, border-color 180ms ease, background-color 180ms ease;
-}
-
-.kc-product-landing .kc-card-grid > *::after {
-  content: "";
-  position: absolute;
-  inset: auto -2rem -3rem auto;
-  width: 7rem;
-  aspect-ratio: 1;
-  border-radius: 999px;
-  background: var(--kc-product-accent);
-  opacity: 0.055;
-  filter: blur(20px);
-}
-
-.kc-product-landing .kc-card-grid > *:hover {
-  transform: translateY(-3px);
-  border-color: color-mix(in oklch, var(--kc-product-accent) 38%, var(--border, #2a2a3a));
-}
-
-.kc-product-landing section h2[class*="uppercase"] {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  color: var(--kc-product-accent);
-  font-family: var(--kc-font-mono);
-  letter-spacing: 0.14em;
-}
-
-.kc-product-landing section h2[class*="uppercase"]::before {
-  content: "";
-  width: 1.5rem;
-  height: 1px;
-  background: currentColor;
-}
-
-.kc-product-landing section:last-child {
-  position: relative;
-  background: linear-gradient(180deg, transparent, color-mix(in oklch, var(--kc-product-accent) 7%, transparent));
-}
-
-.kc-product-landing section:last-child h2 {
-  font-size: clamp(2rem, 4vw, 3.25rem);
-}
-
-.kc-product-landing section:last-child a,
-.kc-product-landing section:last-child button {
-  box-shadow: 0 0 2rem color-mix(in oklch, var(--kc-product-accent) 18%, transparent);
-}
-
-@media (max-width: 63.99rem) {
-  .kc-product-landing > section:first-child h1,
-  .kc-product-landing > main > section:first-child h1 {
-    margin-inline: auto;
-  }
-}
-
-@media (max-width: 39.99rem) {
-  .kc-product-landing::before {
-    background-size: 2.75rem 2.75rem;
-  }
-
-  .kc-product-landing > section:first-child,
-  .kc-product-landing > main > section:first-child {
-    min-height: auto;
-    padding-block: 3.5rem 4.5rem;
-  }
-
-  .kc-product-landing .kc-card-grid > * {
-    min-height: auto;
-    padding: 1.2rem;
-  }
-
-  /* El titular, a tamaño de móvil.
-     `clamp(2.85rem, 5vw, 4.8rem)` parece adaptativo pero no lo es aquí: a 390 px
-     de ancho, 5vw son 19 px, así que gana el MÍNIMO de 45,6 px — un tamaño
-     elegido para escritorio aplicándose en un teléfono. En TabUp eso partía el
-     titular en cuatro líneas y se comía la primera pantalla entera.
-     Y `max-width: 13ch` empeoraba lo mismo: a ese tamaño son ~220 px de los 350
-     disponibles, forzando saltos de línea de más. */
-  .kc-product-landing > section:first-child h1,
-  .kc-product-landing > main > section:first-child h1 {
-    max-width: 20ch;
-    font-size: clamp(2.1rem, 8.5vw, 2.9rem);
-    line-height: 1.05;
-    letter-spacing: -0.03em;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .kc-product-landing .kc-card-grid > * {
-    transition: none;
-  }
-}
-
-/* Product workspace: the same level of material and hierarchy after sign-in. */
-/* `overflow: clip` no es adorno: el ::before de abajo se extiende -18vw por
-   cada lado y sin recortarlo la página entera gana scroll horizontal —230 px
-   a 1280 de ancho—. `.kc-product-landing` ya lo llevaba; aquí faltaba.
-   `clip` y no `hidden` a propósito: hidden crea un contenedor de scroll y
-   rompe cualquier `position: sticky` que cuelgue dentro. */
-.kc-workspace { --kc-product-accent: var(--primary, var(--accent)); position: relative; isolation: isolate; overflow: clip; }
-.kc-workspace::before { content: ""; position: absolute; z-index: -1; inset: -6rem -18vw auto; height: 30rem; pointer-events: none; background: radial-gradient(50% 70% at 50% 0%, color-mix(in oklch, var(--kc-product-accent) 10%, transparent), transparent 74%); }
-/* `5vw` y no `4vw`: con 4vw el mínimo de 2rem se aplicaba hasta los 800 px,
-   y el override de móvil de más abajo daba 44 px a 639 px de ancho. O sea que
-   al ENSANCHAR la ventana de 639 a 640 el titular ENCOGÍA de 44 a 32 px. Eso
-   es lo que se veía como "al hacer zoom se rompe": no se rompía nada, saltaba
-   de escalón. Con 5vw la curva es continua y el override sobra. */
-.kc-workspace h1 { font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.05; letter-spacing: -0.04em; }
-.kc-workspace h2 { letter-spacing: -0.03em; }
-.kc-workspace :is(input, textarea, select) { border-color: color-mix(in oklch, var(--kc-product-accent) 12%, var(--border, #2a2a3a)); background-color: color-mix(in oklch, var(--card, var(--surface, #15151e)) 82%, transparent); box-shadow: inset 0 1px 0 color-mix(in oklch, white 4%, transparent); }
-.kc-workspace :is(input, textarea, select):focus-visible { border-color: var(--kc-product-accent); box-shadow: 0 0 0 3px color-mix(in oklch, var(--kc-product-accent) 15%, transparent); }
-.kc-workspace :is(button, a)[class*="bg-primary"], .kc-workspace :is(button, a)[class*="bg-accent"] { box-shadow: 0 10px 30px color-mix(in oklch, var(--kc-product-accent) 16%, transparent); }
-.kc-workspace [class*="border"][class*="rounded"]:not(input):not(textarea):not(button) { border-color: color-mix(in oklch, var(--kc-product-accent) 10%, var(--border, #2a2a3a)); box-shadow: inset 0 1px 0 color-mix(in oklch, white 4%, transparent), 0 14px 38px color-mix(in oklch, black 12%, transparent); }
-.kc-workspace [role="dialog"] { border-color: color-mix(in oklch, var(--kc-product-accent) 24%, var(--border, #2a2a3a)); box-shadow: 0 30px 100px color-mix(in oklch, black 55%, transparent); }
-.kc-workspace [role="tablist"] { padding: 0.3rem; border: 1px solid color-mix(in oklch, var(--kc-product-accent) 10%, var(--border, #2a2a3a)); background: color-mix(in oklch, var(--card, var(--surface, #15151e)) 82%, transparent); }
-.kc-workspace table { border-collapse: separate; border-spacing: 0; overflow: hidden; border-radius: 0.85rem; }
-.kc-workspace thead { background: color-mix(in oklch, var(--kc-product-accent) 6%, var(--card, var(--surface, #15151e))); }
-.kc-workspace tbody tr { transition: background-color 160ms ease; }
-.kc-workspace tbody tr:hover { background: color-mix(in oklch, var(--kc-product-accent) 5%, transparent); }
-.kc-workspace ::selection { color: var(--foreground, white); background: color-mix(in oklch, var(--kc-product-accent) 35%, transparent); }
-@media (min-width: 48rem) { .kc-workspace { padding-top: 3.5rem; padding-bottom: 5rem; } }
-@media (prefers-reduced-motion: reduce) { .kc-workspace *, .kc-workspace *::before, .kc-workspace *::after { transition-duration: 0.01ms !important; } }
+@media(forced-colors:active){.tu-pitch h1 span {color:CanvasText}}
+@media print {.tu-footer {display:none}}

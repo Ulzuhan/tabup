@@ -69,7 +69,16 @@ function splitWeights(expense: Expense): [string, number][] {
   return expense.splitAmong.map((id): [string, number] => [id, 1]);
 }
 
-export function calculateBalances(trip: Trip): Balance[] {
+type Ledger = Pick<Trip, "members" | "expenses" | "payments">;
+
+// A payment changes the outstanding balance, never what someone paid for
+// expenses or what their share cost. Use the same cent allocation in both views.
+export function expenseTotals({ members, expenses }: Omit<Ledger, "payments">) {
+  const original = calculateBalances({ members, expenses, payments: [] });
+  return new Map(original.map((b) => [b.memberId, b]));
+}
+
+export function calculateBalances(trip: Ledger): Balance[] {
   const balances: Record<string, { paid: number; share: number }> = {};
 
   for (const member of trip.members) {

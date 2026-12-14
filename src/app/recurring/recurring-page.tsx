@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "@/components/link";
 import { toast } from "sonner";
 import { CalendarClock, Download, Loader2, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
-import { useT, useIntlLocale } from "@/i18n/provider";
+import { useServerError, useT, useIntlLocale } from "@/i18n/provider";
 import type { SessionUser } from "@/components/account-menu";
 import { SectionTabs, SectionTabsSpacer } from "@/components/section-tabs";
 import { CategoryIcon, categoryTint, useCategoryName } from "@/components/category-icon";
-import { Money, currencySymbol, useAmountFormatter } from "@/components/money";
+import { Money, useAmountFormatter } from "@/components/money";
 import { RecurringDialog, type RecurringDraft, emptyRecurring } from "@/components/recurring/recurring-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,8 +33,9 @@ import {
 import { cn } from "@/lib/utils";
 
 export default function RecurringPage() {
-  const fmt = useAmountFormatter();
+  const fmt = useAmountFormatter("EUR");
   const t = useT();
+  const serverError = useServerError();
   const locale = useIntlLocale();
   const categoryName = useCategoryName();
 
@@ -80,7 +81,7 @@ export default function RecurringPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(data.error || t("common.somethingWrong"));
+        toast.error(serverError(data, "common.somethingWrong"));
         return;
       }
       setOpen(false);
@@ -146,14 +147,7 @@ export default function RecurringPage() {
       <SectionTabs current="recurring" />
 
       <main className="flex flex-1 flex-col">
-        {/*
-          The design gives this page no title — the highlighted tab is what says where you
-          are, and that works by looking. Nothing said it any other way, so the page had no
-          heading at all and anything skimming by headings found nothing. Hidden visually,
-          present for everything else, and outside the loading branch so it is there before
-          the data is.
-        */}
-        <h1 className="sr-only">{t("recurring.tabRecurring")}</h1>
+        <h1 className="tu-page-title">{t("recurring.title")}</h1>
         {loading ? (
         <div className="mt-6 space-y-2">
           <Skeleton className="h-28 w-full rounded-xl" />
@@ -184,10 +178,7 @@ export default function RecurringPage() {
                 <Money amount={perMonth} currency="EUR" />
               </p>
               <p className="mt-1 text-sm text-muted-foreground tabular">
-                {/* Delante, como en el resto de la aplicación: esta línea era la
-                    única que lo ponía detrás, y queda justo debajo del total mensual
-                    —"€922,72" encima, "11.072,68 €" debajo— que es donde más canta. */}
-                €{fmt(perMonth * 12)} {t("recurring.perYear")} ·{" "}
+                {fmt(perMonth * 12)} {t("recurring.perYear")} ·{" "}
                 {t("recurring.active", { count: active.length })}
               </p>
             </CardContent>
@@ -216,7 +207,7 @@ export default function RecurringPage() {
                         <CategoryIcon category={id} className={cn("size-4", categoryTint(id))} />
                         <span className="min-w-0 flex-1 truncate">{categoryName(id)}</span>
                         <span className="text-muted-foreground tabular">{pct.toFixed(0)}%</span>
-                        <span className="w-20 text-right tabular">€{fmt(amount)}</span>
+                        <span className="w-20 text-right tabular">{fmt(amount)}</span>
                       </div>
                       <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
                         <div
@@ -302,8 +293,7 @@ export default function RecurringPage() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{item.name}</p>
                       <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
-                        {currencySymbol(item.currency)}
-                        {fmt(item.amount)} / {t(`recurring.${item.period}`).toLowerCase()}
+                        <Money amount={item.amount} currency={item.currency}/> / {t(`recurring.${item.period}`).toLowerCase()}
                         {cancelled && (
                           <Badge variant="outline" className="ml-2 h-4 px-1 text-[10px]">
                             {t("recurring.cancelled")}
@@ -327,7 +317,7 @@ export default function RecurringPage() {
                       )}
                     </div>
 
-                    <div className="flex shrink-0 gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-sm:opacity-100">
+                    <div className="flex shrink-0 gap-0.5 opacity-100 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-sm:opacity-100">
                       <Button
                         variant="ghost"
                         size="icon"
