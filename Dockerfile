@@ -1,6 +1,6 @@
 # The interface is built with Node; only the Go binary reaches the runtime.
 
-FROM node:26-alpine AS assets
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS assets
 WORKDIR /app
 COPY package*.json ./
 # Vite, Tailwind and TypeScript are dev dependencies, so the full install. Without
@@ -17,7 +17,7 @@ COPY src ./src
 COPY internal/web/messages.json ./internal/web/messages.json
 RUN npx vite build
 
-FROM golang:1.27.4-alpine AS build
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
