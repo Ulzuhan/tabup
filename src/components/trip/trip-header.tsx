@@ -13,8 +13,6 @@ import {
 import type { Member } from "@/lib/types";
 import { useT } from "@/i18n/provider";
 import { MemberStack } from "@/components/member-avatar";
-import { LanguageItems } from "@/components/language";
-import { ThemeItems } from "@/components/theme";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -103,12 +101,6 @@ export function TripHeader({
             <Download className="size-4" />
             {t("trip.exportCsv")}
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          {/* The trip screen has its own header, so without this the language picker
-              would only exist on the home screen. */}
-          <LanguageItems />
-          <DropdownMenuSeparator />
-          <ThemeItems />
           {access === "owner" && (
             <>
               <DropdownMenuSeparator />

@@ -16,9 +16,6 @@ import (
 // what goes into it. Owned by the web domain, like stub_pages.go.
 
 const (
-	pagesSiteTitle   = "TabUp — shared expenses, settled"
-	pagesDescription = "Track what a group spends across currencies and get the fewest payments that make everyone even. Self-hosted and open source, with no fintech upsell."
-	pagesImageAlt    = "TabUp: balances between three people and how to settle them"
 	// The robots meta the trip, invitation and reset layouts set: the path is
 	// a credential or somebody's data. robots.txt disallows them as well.
 	pagesNoIndex = "noindex, nofollow"
@@ -144,12 +141,12 @@ func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 	v.Lang = lang
 	v.Theme = pagesTheme(r)
 	v.M = s.pages.messages[lang]
+	v.SiteTitle = "TabUp — " + v.M.T("demo.title")
 	if v.Title == "" {
-		v.Title = pagesSiteTitle
+		v.Title = v.SiteTitle
 	}
-	v.SiteTitle = pagesSiteTitle
-	v.Description = pagesDescription
-	v.ImageAlt = pagesImageAlt
+	v.Description = v.M.T("landing.sub")
+	v.ImageAlt = "TabUp — " + v.M.T("landing.demoSettle")
 	v.Origin = s.publicOrigin()
 	v.Nonce = Nonce(r)
 	v.Assets = s.pages.assets
@@ -285,11 +282,17 @@ func (s *Server) publicOrigin() string {
 	return "https://" + s.cfg.PublicHost
 }
 
-// pagesLocale is the language cookie, English when it is absent or unknown
-// (resolveLocale in src/i18n/server.ts).
+// Only the home page accepts a language link. Private routes use the cookie.
 func pagesLocale(r *http.Request) string {
-	if v := auth.CookieValue(r, "tabup_locale"); v == "es" || v == "en" {
-		return v
+	if r.URL.Path == "/" {
+		switch lang := r.URL.Query().Get("lang"); lang {
+		case "en", "es", "fr", "de":
+			return lang
+		}
+	}
+	switch lang := auth.CookieValue(r, "tabup_locale"); lang {
+	case "es", "fr", "de":
+		return lang
 	}
 	return "en"
 }

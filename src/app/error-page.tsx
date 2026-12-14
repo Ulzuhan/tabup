@@ -2,6 +2,8 @@ import { Component, useEffect } from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import Link from "@/components/link";
 import { useLocale } from "@/i18n/provider";
+import { MESSAGES } from "@/i18n/messages";
+import { useNavigation } from "@/suite/ToolHeader";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -31,8 +33,7 @@ export class ErrorBoundary extends Component<BoundaryProps, { error: Error | nul
 }
 
 export function PageError({ reset }: { reset: () => void }) {
-  const locale = useLocale();
-  const isEs = locale === "es";
+  const c = MESSAGES[useLocale()];
 
   useEffect(() => {
     console.error("TabUp error: a page failed to render");
@@ -47,20 +48,18 @@ export function PageError({ reset }: { reset: () => void }) {
 
         <p className="text-sm font-medium tracking-wider text-muted-foreground uppercase">500</p>
         <h1 className="mt-1 text-xl font-semibold tracking-tight">
-          {isEs ? "Algo ha fallado" : "Something went wrong"}
+          {c.common.somethingWrong}
         </h1>
         <p className="mx-auto mt-2 max-w-xs text-sm text-muted-foreground">
-          {isEs
-            ? "No se ha podido cargar esta página ahora mismo."
-            : "This page could not be loaded right now."}
+          {c.demo.failed}
         </p>
 
         <div className="mt-7 flex justify-center gap-3">
           <Button onClick={reset}>
             <RotateCcw className="size-4" />
-            {isEs ? "Reintentar" : "Try again"}
+            {c.demo.retry}
           </Button>
-          <Button variant="outline" render={<Link href="/">{isEs ? "Ir al inicio" : "Go home"}</Link>} />
+          <Button variant="outline" render={<Link href="/">{c.notFound.home}</Link>} />
         </div>
       </div>
     </div>
@@ -68,6 +67,7 @@ export function PageError({ reset }: { reset: () => void }) {
 }
 
 export function GlobalError({ reset }: { reset: () => void }) {
+  const c = MESSAGES[useNavigation().lang];
   return (
     <div
       style={{
@@ -87,10 +87,10 @@ export function GlobalError({ reset }: { reset: () => void }) {
           500
         </p>
         <h1 style={{ fontSize: "1.35rem", fontWeight: 600, margin: "0.4rem 0 0.6rem" }}>
-          Something went wrong
+          {c.common.somethingWrong}
         </h1>
         <p style={{ fontSize: "0.95rem", opacity: 0.78, margin: "0 0 1.5rem" }}>
-          An unexpected error occurred while loading TabUp.
+          {c.demo.failed}
         </p>
         <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center" }}>
           <button
@@ -106,7 +106,7 @@ export function GlobalError({ reset }: { reset: () => void }) {
               cursor: "pointer",
             }}
           >
-            Try again
+            {c.demo.retry}
           </button>
           <a
             href="/"
@@ -118,7 +118,7 @@ export function GlobalError({ reset }: { reset: () => void }) {
               textDecoration: "none",
             }}
           >
-            Go home
+            {c.notFound.home}
           </a>
         </div>
       </main>

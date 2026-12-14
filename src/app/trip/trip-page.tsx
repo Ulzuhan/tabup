@@ -5,7 +5,7 @@ import { useRouter } from "@/app/navigation";
 import Link from "@/components/link";
 import { toast } from "sonner";
 import { Loader2, Plus, TriangleAlert } from "lucide-react";
-import type { Expense, Member } from "@/lib/types";
+import type { Expense, Member, Settlement } from "@/lib/types";
 import { ExpenseDialog, type ExpenseDraft } from "@/components/trip/expense-dialog";
 import { SettleDialog, type PaymentDraft } from "@/components/trip/settle-dialog";
 import { ShareDialog } from "@/components/trip/share-dialog";
@@ -149,14 +149,19 @@ export default function TripPage({ id }: { id: string }) {
     setPaymentDraft((d) => ({ ...d, ...patch }));
 
   /**
-   * Opens the payment dialog with the first two members already picked.
+   * Open a suggestion for review, or use the last manual selection.
    *
    * Seeded on opening rather than when the trip loads: an effect that writes state the
    * moment data arrives is a render pass nobody asked for, and this is the only moment
    * the value is actually needed.
    */
-  const openSettle = () => {
-    if (seeded) {
+  const openSettle = (suggestion?: Settlement) => {
+    if (suggestion && trip) {
+      setPaymentDraft({
+        from: suggestion.from, to: suggestion.to, currency: trip.currency,
+        amount: suggestion.amount.toFixed(2), note: "", date: today(),
+      });
+    } else if (seeded) {
       setPaymentDraft((d) => ({
         ...d,
         from: d.from || seeded.from,
@@ -439,6 +444,7 @@ export default function TripPage({ id }: { id: string }) {
   const memberById = (mid: string) => trip.members.find((m) => m.id === mid);
   return (
     <div className="kc-workspace tb-trip-page mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pt-5 pb-20">
+      <main className="flex flex-1 flex-col">
       <TripHeader
         tripId={id}
         name={trip.name}
@@ -449,9 +455,6 @@ export default function TripPage({ id }: { id: string }) {
         onDelete={() => setConfirm({ type: "trip", id })}
       />
 
-      {/* The header is a landmark of its own; this is the rest. Dialogs are portalled
-          out of here when they open, so they are not really inside it. */}
-      <main className="flex flex-1 flex-col">
       <OfflineBanner stale={stale} />
       <PendingBanner
         count={pending.length}
@@ -480,35 +483,23 @@ export default function TripPage({ id }: { id: string }) {
         }
       />
 
-      {(view?.expenses.length ?? 0) > 0 && (
-        <BalancesCard
-          balances={view?.balances ?? []}
-          members={trip.members}
-          currency={trip.currency}
-        />
-      )}
-
-      <SpendingPace
-        expenses={view?.expenses ?? []}
-        currency={trip.currency}
-        budget={trip.budget}
-        startedAt={trip.createdAt}
-      />
-
-      <CategoryBreakdown
-        breakdown={categoryBreakdown}
-        total={breakdownTotal}
-        currency={trip.currency}
-      />
-
+        <div className="tu-suggestions">
+          <h2>{t("demo.suggestions")}</h2>
+          <SettlementList
+            settlements={view?.settlements ?? []}
+            members={trip.members}
+            currency={trip.currency}
+            onRecordPayment={openSettle}
+          />
+        </div>
       </section>
-      <Tabs defaultValue="expenses" className="tb-activity-panel flex-1">
+      <Tabs defaultValue="expenses" className="tb-activity-panel">
         <TabsList className="tb-activity-tabs w-full">
           <TabsTrigger value="expenses" className="flex-1">
             {t("trip.expenses")}
           </TabsTrigger>
-          <TabsTrigger value="settle" className="flex-1">
-            {t("trip.settleUp")}
+          <TabsTrigger value="split" className="flex-1">
+            {t("demo.split")}
           </TabsTrigger>
           <TabsTrigger value="history" className="flex-1">
             {t("trip.history")}
@@ -519,7 +510,7 @@ export default function TripPage({ id }: { id: string }) {
         </TabsList>
 
         <TabsContent value="expenses" className="mt-4 space-y-3">
-          <Button className="h-11 w-full" onClick={openNewExpense}>
+          <Button className="tu-add h-11" onClick={openNewExpense}>
             <Plus className="size-4" />
             {t("trip.addExpense")}
           </Button>
@@ -549,12 +540,28 @@ export default function TripPage({ id }: { id: string }) {
           />
         </TabsContent>
 
-        <TabsContent value="settle" className="mt-4 space-y-3">
-          <SettlementList
-            settlements={view?.settlements ?? []}
-            members={trip.members}
+        <TabsContent value="split" className="tu-breakdown">
+          {!(view?.expenses.length) && <p>{t("trip.noExpensesHint")}</p>}
+          {(view?.expenses.length ?? 0) > 0 && (
+            <BalancesCard
+              balances={view?.balances ?? []}
+              expenses={view?.expenses ?? []}
+              members={trip.members}
+              currency={trip.currency}
+            />
+          )}
+
+          <SpendingPace
+            expenses={view?.expenses ?? []}
             currency={trip.currency}
-            onRecordPayment={openSettle}
+            budget={trip.budget}
+            startedAt={trip.createdAt}
+          />
+
+          <CategoryBreakdown
+            breakdown={categoryBreakdown}
+            total={breakdownTotal}
+            currency={trip.currency}
           />
         </TabsContent>
 

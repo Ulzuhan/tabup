@@ -97,7 +97,7 @@ export function LocalLoginForm() {
   };
 
   return (
-    <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center px-4 py-10">
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 py-10">
       <Link
         href="/"
         className="mb-8 inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
@@ -110,7 +110,7 @@ export function LocalLoginForm() {
         {/* An h1, not a styled paragraph. This page had no heading of any kind, so
             anything navigating by headings — which is how a screen reader skims — found
             nothing to land on. It looks identical. */}
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="text-4xl font-bold tracking-tight">
           <Wordmark />
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">

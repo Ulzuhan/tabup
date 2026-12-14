@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { TrendingUp } from "lucide-react";
 import type { Expense } from "@/lib/types";
 import { useT, useIntlLocale } from "@/i18n/provider";
-import { currencySymbol, useAmountFormatter } from "@/components/money";
+import { useAmountFormatter } from "@/components/money";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +27,7 @@ export function SpendingPace({
   budget?: number | null;
   startedAt: number;
 }) {
-  const fmt = useAmountFormatter();
+  const fmt = useAmountFormatter(currency);
   const t = useT();
   const locale = useIntlLocale();
 
@@ -86,7 +86,6 @@ export function SpendingPace({
             <span className="flex items-center gap-1.5 text-sm">
               <TrendingUp className="size-3.5 text-muted-foreground" />
               <span className="tabular font-medium">
-                {currencySymbol(currency)}
                 {fmt(stats.perDay)}
               </span>
               <span className="text-xs text-muted-foreground">{t("pace.perDay")}</span>
@@ -99,8 +98,8 @@ export function SpendingPace({
             <div className="flex items-baseline justify-between text-sm">
               <span className={cn("tabular", overBudget && "text-destructive")}>
                 {t("pace.ofBudget", {
-                  used: `${currencySymbol(currency)}${fmt(stats.total)}`,
-                  budget: `${currencySymbol(currency)}${fmt(budget)}`,
+                  used: fmt(stats.total),
+                  budget: fmt(budget),
                 })}
               </span>
               <span
@@ -124,10 +123,10 @@ export function SpendingPace({
             <p className={cn("text-xs", overBudget ? "text-destructive" : "text-muted-foreground")}>
               {overBudget
                 ? t("pace.over", {
-                    amount: `${currencySymbol(currency)}${fmt(stats.total - budget)}`,
+                    amount: fmt(stats.total - budget),
                   })
                 : t("pace.left", {
-                    amount: `${currencySymbol(currency)}${fmt(budget - stats.total)}`,
+                    amount: fmt(budget - stats.total),
                   })}
             </p>
           </div>
@@ -144,7 +143,7 @@ export function SpendingPace({
                 // against: without it the column shrinks to its content and the bars
                 // collapse to nothing.
                 className="group relative flex h-full flex-1 flex-col justify-end"
-                title={`${dayLabel(key)} · ${currencySymbol(currency)}${fmt(amount)}`}
+                title={`${dayLabel(key)} · ${fmt(amount)}`}
               >
                 <div
                   className="w-full rounded-sm bg-primary/60 transition-colors group-hover:bg-primary"

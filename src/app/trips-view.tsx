@@ -3,7 +3,10 @@
 import { useState, useEffect } from "react";
 import Link from "@/components/link";
 import {
+  ArrowUpRight,
+  ArrowDownLeft,
   ArrowRight,
+  CircleCheck,
   Compass,
   Loader2,
   Plus,
@@ -12,11 +15,9 @@ import {
   X,
 } from "lucide-react";
 import { CURRENCIES, EMOJIS, type TripKind } from "@/lib/types";
-import { TripKindIcon, TripKindPicker } from "@/components/trip-kind";
-import { useT } from "@/i18n/provider";
+import { TripKindIcon, TripKindPicker, useKindName } from "@/components/trip-kind";
+import { useServerError, useIntlLocale, useT, usePlural } from "@/i18n/provider";
 import { Money } from "@/components/money";
-import { cn } from "@/lib/utils";
-import { Wordmark } from "@/components/wordmark";
 import type { SessionUser } from "@/components/account-menu";
 import { SectionTabs, SectionTabsSpacer } from "@/components/section-tabs";
 import { MemberAvatar } from "@/components/member-avatar";
@@ -48,6 +49,8 @@ interface TripSummary {
 
 export function TripsView() {
   const t = useT();
+  const serverError = useServerError();
+  const [filter, setFilter] = useState<"all" | "open" | "settled">("all");
   const [trips, setTrips] = useState<TripSummary[]>([]);
   const [user, setUser] = useState<SessionUser | null>(null);
   const [usage, setUsage] = useState<{ trips: number; tripLimit: number | null } | null>(null);
@@ -89,6 +92,9 @@ export function TripsView() {
     };
   }, []);
 
+
+  const filtered = trips.filter(({balance}) => filter === "all" || (balance !== null &&
+    (filter === "open" ? Math.abs(balance) >= 0.01 : Math.abs(balance) < 0.01)));
 
   const addMember = () => {
     if (members.length < 10) setMembers([...members, ""]);
@@ -134,7 +140,7 @@ export function TripsView() {
       const data = await res.json();
 
       if (!res.ok) {
-        setCreateError(data.error || t("createTrip.failed"));
+        setCreateError(serverError(data, "createTrip.failed"));
         setCreating(false);
         return;
       }
@@ -179,50 +185,30 @@ export function TripsView() {
         />
       ) : (
         <>
-          <section className="tb-home-hero mb-9 text-center">
-            <h1 className="text-4xl font-semibold tracking-tight sm:text-[2.75rem]">
-              <Wordmark />
-            </h1>
-            <p className="mx-auto mt-3 max-w-sm text-[15px] leading-relaxed text-muted-foreground">
-              {t("home.tagline")}
-            </p>
-          </section>
-
-          <Button size="lg" className="tb-new-trip h-12 w-full text-base" onClick={() => setShowCreate(true)}>
-            <Plus className="size-5" />
-            {t("home.newTrip")}
-          </Button>
-
+          <div className="tu-home-heading">
+            <div>
+              <p className="tu-kicker">{t("demo.title")}</p>
+              <h1 className="tu-page-title">{t("home.yourTrips")}</h1>
+            </div>
+            <Button size="lg" className="tb-new-trip" onClick={() => setShowCreate(true)}>
+              <Plus className="size-5" />{t("home.newTrip")}
+            </Button>
+          </div>
           <section className="tb-trip-section mt-8">
-            {loading ? (
-              <div className="space-y-2">
-                <Skeleton className="h-[68px] w-full rounded-xl" />
-                <Skeleton className="h-[68px] w-full rounded-xl" />
+            {loading ? <Skeleton className="h-40 rounded-xl" /> : trips.length > 0 ? <>
+              <GroupSummary trips={trips} />
+              <div className="tu-filters" role="group" aria-label={t("search.filters")}>
+                {(["all", "open", "settled"] as const).map(key =>
+                  <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                    {t(`demo.${key}`)}
+                  </button>)}
+                {usage?.tripLimit != null && <span>{usage.trips}/{usage.tripLimit}</span>}
               </div>
-            ) : trips.length > 0 ? (
-              <>
-                <div className="mb-3 flex items-center justify-between px-1">
-                  <h2 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                    {t("home.yourTrips")}
-                  </h2>
-                  {usage?.tripLimit != null && (
-                    <span className="text-xs text-muted-foreground tabular">
-                      {usage.trips}/{usage.tripLimit}
-                    </span>
-                  )}
-                </div>
-
-                <ul className="tb-trip-grid space-y-2">
-                  {trips.map((trip) => (
-                    <li key={trip.id}>
-                      <TripRow trip={trip} />
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <EmptyState signedIn={Boolean(user)} />
-            )}
+              {filtered.length === 0 && <p role="status">{t("demo.noMatches")}</p>}
+              <ul className="tb-trip-grid">
+                {filtered.map(trip => <li key={trip.id}><TripRow trip={trip} /></li>)}
+              </ul>
+            </> : <EmptyState signedIn={Boolean(user)} />}
           </section>
           </>
         )}
@@ -237,77 +223,62 @@ export function TripsView() {
   );
 }
 
+/** Show each currency separately. Unclaimed places have no personal balance yet. */
+function GroupSummary({ trips }: { trips: TripSummary[] }) {
+  const t = useT();
+  const totals = new Map<string, { incoming: number; outgoing: number }>();
+  for (const { currency, balance } of trips) {
+    if (balance === null) continue;
+    const amounts = totals.get(currency) ?? { incoming: 0, outgoing: 0 };
+    const cents = Math.round(balance * 100);
+    if (cents > 0) amounts.incoming += cents;
+    if (cents < 0) amounts.outgoing -= cents;
+    totals.set(currency, amounts);
+  }
+  if (!totals.size) return null;
+  return <dl className="tu-summary">
+    {(["incoming", "outgoing"] as const).map(key => <div key={key} className={key}>
+      <dt>{key === "incoming" ? <ArrowDownLeft/> : <ArrowUpRight/>}
+        {key === "incoming" ? t("trip.youAreOwed") : t("trip.youOwe")}
+      </dt>
+      {[...totals].map(([currency,amounts]) => <dd key={currency}>
+        <Money currency={currency} amount={amounts[key]/100}/>{totals.size > 1 && <small>{currency}</small>}
+      </dd>)}
+    </div>)}
+  </dl>;
+}
+
 function TripRow({ trip }: { trip: TripSummary }) {
   const t = useT();
+  const plural = usePlural();
+  const kindName = useKindName();
   return (
-    <Link
-      href={`/trip/${trip.id}`}
-      className="tb-trip-card group flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 transition-colors outline-none hover:border-primary/30 hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <div className="tb-trip-icon flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary">
-        <TripKindIcon
-          kind={trip.kind}
-          className="size-[18px] text-muted-foreground transition-colors group-hover:text-primary"
-        />
+    <Link href={`/trip/${trip.id}`} className="tb-trip-card" data-kind={trip.kind}>
+      <div className="tu-card-label">
+        <span className="tb-trip-icon"><TripKindIcon kind={trip.kind} className="size-5"/></span>
+        {kindName(trip.kind)}
+        {trip.owned === false && <Badge variant="outline">{t("home.shared")}</Badge>}
+        <ArrowRight size={18} />
       </div>
-
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{trip.name}</p>
-        <p className="mt-0.5 flex items-center gap-3 text-[13px] text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <Users className="size-3.5" />
-            <span className="tabular">{trip.memberCount}</span>
-          </span>
-          <span className="flex items-center gap-1">
-            <Receipt className="size-3.5" />
-            <span className="tabular">{trip.expenseCount}</span>
-          </span>
-          {trip.owned === false && (
-            <Badge variant="outline" className="h-5 px-1.5 text-[11px] font-normal">
-              {t("home.shared")}
-            </Badge>
-          )}
-        </p>
+      <h2>{trip.name}</h2>
+      <div className="tu-counts">
+        <span><Users size={15}/>{plural("trip.nPeople", trip.memberCount)}</span>
+        <span><Receipt size={15}/>{plural("trip.nExpenses", trip.expenseCount)}</span>
       </div>
-
-      {/* The only figure anybody opens this list for. It used to say "3 people ·
-          5 expenses", which is true and answers nobody's question. */}
       <TripBalance balance={trip.balance} currency={trip.currency} />
-
-      <ArrowRight className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
     </Link>
   );
 }
 
-/**
- * Where you stand in one trip, on the row for it.
- *
- * Three states, and the third is not a number: somebody who has not said which
- * participant they are has no balance to show, and printing a zero would be a lie about
- * their money rather than an absence of one.
- */
 function TripBalance({ balance, currency }: { balance: number | null; currency: string }) {
   const t = useT();
-  if (balance === null) return null;
-
-  if (Math.abs(balance) < 0.01) {
-    return (
-      <span className="shrink-0 text-[13px] text-muted-foreground">{t("home.settled")}</span>
-    );
-  }
-
-  return (
-    <span className="shrink-0 text-right">
-      <span className="block text-[11px] text-muted-foreground">
-        {balance > 0 ? t("home.owedToYou") : t("home.youOwe")}
-      </span>
-      <Money
-        amount={Math.abs(balance)}
-        currency={currency}
-        className={cn("text-sm font-medium", balance > 0 ? "text-success" : "text-destructive")}
-      />
-    </span>
-  );
+  if (balance === null) return <span className="tu-row-balance">{t("claim.title")}</span>;
+  if (Math.abs(balance) < 0.01)
+    return <span className="tu-row-balance">{t("trip.youAreSettled")}<CircleCheck size={20}/></span>;
+  return <span className="tu-row-balance">
+    {balance > 0 ? t("trip.youAreOwed") : t("trip.youOwe")}
+    <Money amount={Math.abs(balance)} currency={currency} className={balance > 0 ? "text-success" : "text-destructive"}/>
+  </span>;
 }
 
 function EmptyState({ signedIn }: { signedIn: boolean }) {
@@ -370,6 +341,7 @@ function CreateTripForm({
   onSubmit: () => void;
 }) {
   const t = useT();
+  const currencyNames = new Intl.DisplayNames(useIntlLocale(), { type: "currency" });
 
   return (
     <form
@@ -377,7 +349,7 @@ function CreateTripForm({
         e.preventDefault();
         onSubmit();
       }}
-      className="space-y-6"
+      className="tu-create space-y-6"
     >
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{t("createTrip.title")}</h1>
@@ -414,7 +386,7 @@ function CreateTripForm({
             <SelectValue>
               {(value) => {
                 const c = CURRENCIES.find((x) => x.code === value);
-                return c ? `${c.symbol}  ${c.code} — ${c.name}` : String(value ?? "");
+                return c ? `${c.symbol}  ${c.code} — ${currencyNames.of(c.code) ?? c.name}` : String(value ?? "");
               }}
             </SelectValue>
           </SelectTrigger>
@@ -423,7 +395,7 @@ function CreateTripForm({
               <SelectItem key={c.code} value={c.code}>
                 <span className="tabular text-muted-foreground">{c.symbol}</span>{" "}
                 <span className="font-medium">{c.code}</span>{" "}
-                <span className="text-muted-foreground">— {c.name}</span>
+                <span className="text-muted-foreground">— {currencyNames.of(c.code) ?? c.name}</span>
               </SelectItem>
             ))}
           </SelectContent>
@@ -453,6 +425,7 @@ function CreateTripForm({
               <Input
                 value={member}
                 onChange={(e) => updateMember(i, e.target.value)}
+                aria-label={t("createTrip.person", { n: i + 2 })}
                 placeholder={t("createTrip.person", { n: i + 2 })}
                 className="h-11 flex-1"
               />

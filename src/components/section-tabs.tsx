@@ -27,7 +27,7 @@ export function SectionTabs({ current }: { current: "trips" | "recurring" }) {
   return (
     <>
       {/* Wide screens: inline and understated, part of the page rather than a control. */}
-      <nav className="mb-6 hidden gap-1 sm:flex" aria-label="Sections">
+      <nav className="mb-6 hidden gap-1 sm:flex" aria-label={t("demo.sections")}>
         {SECTIONS.map(({ key, href, Icon, label }) => (
           <Link
             key={key}
@@ -59,7 +59,7 @@ export function SectionTabs({ current }: { current: "trips" | "recurring" }) {
       <nav
         className="tb-tabbar fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur sm:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-        aria-label="Sections"
+        aria-label={t("demo.sections")}
       >
         <div className="mx-auto flex max-w-2xl">
           {SECTIONS.map(({ key, href, Icon, label }) => (

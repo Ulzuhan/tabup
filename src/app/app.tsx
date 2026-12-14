@@ -1,5 +1,6 @@
 import { ToolHeader, useNavigation } from "../suite/ToolHeader";
-import { KaiCorpFooter } from "@/components/kaicorp-footer";
+import { Footer } from "@/components/footer";
+import { MESSAGES } from "@/i18n/messages";
 import { AccountMenu } from "@/components/account-menu";
 import { Toaster } from "@/components/ui/sonner";
 import { ServiceWorkerRegistrar } from "@/components/offline";
@@ -20,11 +21,11 @@ import { ErrorBoundary, GlobalError, PageError } from "@/app/error-page";
  */
 export function App({ config, Page }: { config: PageConfig; Page: PageComponent }) {
   const { lang } = useNavigation();
-  // Keep the active group mounted when switching languages. French and
-  // German currently use the English workspace under the translated bar.
   const locale = isLocale(lang) ? lang : "en";
   useEffect(() => {
     document.documentElement.lang = locale;
+    document.title = "TabUp — " + MESSAGES[locale].demo.title;
+    document.querySelector('meta[name="description"]')?.setAttribute("content", MESSAGES[locale].landing.sub);
     if (isLocale(lang)) document.cookie = LOCALE_COOKIE + "=" + lang + "; path=/; max-age=31536000; samesite=lax";
   }, [lang, locale]);
   return (
@@ -44,6 +45,7 @@ function Frame({ config, Page }: { config: PageConfig; Page: PageComponent }) {
     <>
       <ToolHeader
         current="tabup"
+        languageNote=""
         showSwitcher={config.footerLinks}
         signedIn={Boolean(session.user)}
       >
@@ -56,7 +58,7 @@ function Frame({ config, Page }: { config: PageConfig; Page: PageComponent }) {
       <ErrorBoundary fallback={(reset) => <PageError reset={reset} />}>
         <Page config={config} />
       </ErrorBoundary>
-      <KaiCorpFooter current="tabup" showLinks={config.footerLinks} />
+      <Footer showLinks={config.footerLinks} />
       <Toaster position="top-center" />
       <ServiceWorkerRegistrar />
     </>

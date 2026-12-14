@@ -61,6 +61,7 @@ export function SettingsForm({
   const serverError = useServerError();
   const router = useRouter();
   const locale = useLocale();
+  const currencyNames = new Intl.DisplayNames(locale, { type: "currency" });
 
   const [name, setName] = useState(user.name);
   const [payTo, setPayTo] = useState(user.payTo ?? "");
@@ -141,6 +142,7 @@ export function SettingsForm({
           <Field label={t("settings.name")} hint={t("settings.nameHint")}>
             <div className="flex gap-2">
               <Input
+                aria-label={t("settings.name")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 maxLength={80}
@@ -223,11 +225,11 @@ export function SettingsForm({
                 guardar({ defaultCurrency: code }, "currency");
               }}
             >
-              <SelectTrigger className="h-11 w-full">
+              <SelectTrigger aria-label={t("settings.defaultCurrency")} className="h-11 w-full">
                 <SelectValue>
                   {(value) => {
                     const c = CURRENCIES.find((x) => x.code === value);
-                    return c ? `${c.symbol}  ${c.code} — ${c.name}` : String(value ?? "");
+                    return c ? `${c.symbol}  ${c.code} — ${currencyNames.of(c.code) ?? c.name}` : String(value ?? "");
                   }}
                 </SelectValue>
               </SelectTrigger>
@@ -236,7 +238,7 @@ export function SettingsForm({
                   <SelectItem key={c.code} value={c.code}>
                     <span className="tabular text-muted-foreground">{c.symbol}</span>{" "}
                     <span className="font-medium">{c.code}</span>{" "}
-                    <span className="text-muted-foreground">— {c.name}</span>
+                    <span className="text-muted-foreground">— {currencyNames.of(c.code) ?? c.name}</span>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -280,6 +282,7 @@ export function SettingsForm({
           <Field label={t("settings.payToLabel")} hint={t("settings.payToHint")}>
             <div className="flex gap-2">
               <Input
+                aria-label={t("settings.payToLabel")}
                 value={payTo}
                 onChange={(e) => setPayTo(e.target.value)}
                 maxLength={140}

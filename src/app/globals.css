@@ -31,14 +31,14 @@
   /* What makes `light-dark()` resolve at all. Overridden per theme further down. */
   color-scheme: light dark;
 
-  --background: light-dark(oklch(0.985 0.004 265), oklch(0.155 0.012 265));
-  --foreground: light-dark(oklch(0.24 0.018 265), oklch(0.96 0.004 265));
+  --background: light-dark(#f6f8fb,#0a0e14);
+  --foreground: light-dark(#111b2a,#f2f6fc);
 
   /* Raised surfaces. Each step is a real elevation, used consistently — which in light
      means the page is faintly tinted and the cards are white, the other way round. */
-  --card: light-dark(oklch(1 0 0), oklch(0.196 0.014 265));
+  --card: light-dark(#fff,#121923);
   --card-foreground: light-dark(oklch(0.24 0.018 265), oklch(0.96 0.004 265));
-  --popover: light-dark(oklch(1 0 0), oklch(0.216 0.015 265));
+  --popover: light-dark(#fff,#161f2d);
   --popover-foreground: light-dark(oklch(0.24 0.018 265), oklch(0.96 0.004 265));
 
   /**
@@ -50,14 +50,14 @@
    * on it and fails badly as text on white, measured at 2.8:1. One value that clears
    * 4.5:1 both ways is worth more than two that each look nicer in one place.
    */
-  --primary: light-dark(oklch(0.48 0.13 158), oklch(0.735 0.163 158));
-  --primary-foreground: light-dark(oklch(0.99 0.012 158), oklch(0.17 0.03 158));
+  --primary: light-dark(#006a4b,#56e6b0);
+  --primary-foreground: light-dark(white,#041e19);
 
-  --secondary: light-dark(oklch(0.955 0.008 265), oklch(0.248 0.016 265));
+  --secondary: light-dark(#eaf0f6,#1d2837);
   --secondary-foreground: light-dark(oklch(0.24 0.018 265), oklch(0.96 0.004 265));
 
   --muted: light-dark(oklch(0.955 0.008 265), oklch(0.248 0.016 265));
-  --muted-foreground: light-dark(oklch(0.48 0.02 265), oklch(0.665 0.018 265));
+  --muted-foreground: light-dark(#465770,#afbed2);
 
   /* shadcn uses --accent for subtle hover fills, NOT for the brand colour. */
   --accent: light-dark(oklch(0.94 0.01 265), oklch(0.268 0.018 265));
@@ -65,14 +65,14 @@
 
   /* These three are read as text as often as they are used as fills, so the light
      values are dark enough to clear 4.5:1 against white rather than merely legible. */
-  --destructive: light-dark(oklch(0.48 0.2 25), oklch(0.637 0.208 25));
+  --destructive: light-dark(#b42f43,#ff8796);
   --destructive-foreground: light-dark(oklch(0.99 0.01 25), oklch(0.97 0.01 25));
-  --success: light-dark(oklch(0.48 0.13 158), oklch(0.735 0.163 158));
+  --success: var(--primary);
   --warning: light-dark(oklch(0.47 0.115 82), oklch(0.795 0.144 82));
 
-  --border: light-dark(oklch(0.9 0.008 265), oklch(0.288 0.017 265));
-  --input: light-dark(oklch(0.9 0.008 265), oklch(0.288 0.017 265));
-  --ring: light-dark(oklch(0.48 0.13 158), oklch(0.735 0.163 158));
+  --border: light-dark(#d4dde9,#293648);
+  --input: light-dark(#b6c5d7,#39495f);
+  --ring: var(--primary);
 
   /* Category bars, ordered so neighbouring slices stay distinguishable. */
   --chart-1: light-dark(oklch(0.58 0.145 158), oklch(0.735 0.163 158));
@@ -81,6 +81,8 @@
   --chart-4: light-dark(oklch(0.53 0.16 300), oklch(0.68 0.175 300));
   --chart-5: light-dark(oklch(0.55 0.15 25), oklch(0.7 0.16 25));
 
+  --mint-bg:color-mix(in srgb,var(--primary) 10%,transparent);
+  --mint-line:color-mix(in srgb,var(--primary) 38%,var(--border));
   --radius: 0.75rem;
 
   --sidebar: light-dark(oklch(1 0 0), oklch(0.196 0.014 265));
@@ -203,25 +205,6 @@
 }
 
 @layer utilities {
-  /**
-   * The one piece of decoration in the app: a soft emerald wash behind the header.
-   * Fixed and non-interactive, so it never affects layout or hit targets.
-   */
-  .brand-glow::before {
-    content: "";
-    position: fixed;
-    inset-inline: 0;
-    top: 0;
-    height: 22rem;
-    pointer-events: none;
-    z-index: -1;
-    background: radial-gradient(
-      60% 100% at 50% 0%,
-      color-mix(in oklch, var(--primary) 14%, transparent),
-      transparent 70%
-    );
-  }
-
   /* Hairline highlight along the top edge of a raised card. */
   .edge-light {
     box-shadow:

@@ -1,9 +1,11 @@
+import { fr } from "./fr";
+import { de } from "./de";
 import type { Locale } from "./config";
 
 /**
  * Translations.
  *
- * Spanish is the source of truth and its shape defines the type, so English is checked
+ * Spanish is the source of truth and its shape defines the type, so each locale is checked
  * against it — a missing key is a compile error rather than a string that quietly shows
  * up untranslated in front of someone.
  *
@@ -209,7 +211,7 @@ export const es = {
     nExpenses_other: "{count} gastos",
     nPeople_one: "{count} persona",
     nPeople_other: "{count} personas",
-    balances: "Balances",
+    balance: "Saldo",
     byCategory: "Por categoría",
     expenses: "Gastos",
     settleUp: "Saldar",
@@ -220,7 +222,7 @@ export const es = {
     deleteTrip: "Borrar grupo",
     addExpense: "Añadir gasto",
     noExpenses: "Todavía no hay gastos",
-    noExpensesHint: "Añade el primero y aparecerán los balances.",
+    noExpensesHint: "Añade el primer gasto para ver los saldos.",
     paidBy: "{name} pagó",
     ways_one: "entre {count}",
     ways_other: "entre {count}",
@@ -360,7 +362,7 @@ export const es = {
     deleteTripHint: "Se van con él todos los gastos, pagos y personas. No tiene vuelta atrás.",
     deleteExpense: "¿Borrar este gasto?",
     deletePayment: "¿Borrar este pago?",
-    deleteHint: "No tiene vuelta atrás. Los balances se actualizan al momento.",
+    deleteHint: "No tiene vuelta atrás. Los saldos se actualizan al momento.",
   },
 
   offline: {
@@ -485,27 +487,23 @@ export const es = {
   },
 
   landing: {
-    headline: "Las cuentas del viaje, claras al volver",
-    sub: "Apunta lo que paga cada uno, en cualquier moneda, y TabUp calcula quién debe a quién con los menos pagos posibles.",
+    headline: "Comparte gastos.",
+    sub: "Anota quién pagó en un viaje, en casa o en pareja. TabUp calcula cuánto le toca a cada persona y quién debe pagar a quién.",
     getStarted: "Crear cuenta",
-    // Sin nombrar a nuestro proveedor: esto se compila en un repositorio con
-    // licencia MIT y lo lee quien despliegue TabUp en su casa. Solo se enseña
-    // cuando las cuentas son de un proveedor, que es cuando la frase es cierta.
-    accountHint:
-      "¿Ya tienes cuenta? Ese mismo botón sirve para pedir acceso a este servicio.",
-    signIn: "Entrar",
+    accountHint: "¿Ya tienes cuenta? Ese mismo botón sirve para pedir acceso a este servicio.",
+    signIn: "Entrar en TabUp",
     demoTitle: "Fin de semana en Lisboa",
     demoTotal: "Total gastado",
     demoSettle: "Quién paga a quién",
     features: "Lo que hace",
-    f1Title: "Multidivisa de verdad",
-    f1Body: "Cambios reales del BCE, no inventados. Si no hay tipo disponible, te lo dice en vez de adivinar.",
-    f2Title: "Reparto como quieras",
-    f2Body: "A partes iguales, por porcentaje o por importe exacto. Con los euros de cada uno siempre a la vista.",
-    f3Title: "Funciona sin cobertura",
-    f3Body: "Apunta el gasto en el pueblo sin señal: se guarda en el móvil y se envía solo al recuperar la conexión.",
+    f1Title: "Varias monedas",
+    f1Body: "Apunta el importe en la moneda original y consulta el cambio a la moneda del grupo.",
+    f2Title: "Reparto flexible",
+    f2Body: "Divide a partes iguales, por porcentaje o por el importe exacto de cada persona.",
+    f3Title: "Sin conexión",
+    f3Body: "Los gastos pendientes se guardan en tu dispositivo y se envían cuando recuperas la conexión.",
     f4Title: "Foto del ticket",
-    f4Body: "Fotografía el recibo y se rellenan solos el importe, la fecha, la moneda y la categoría.",
+    f4Body: "Adjunta una foto del recibo a cada gasto para consultarla más tarde.",
     f5Title: "Gastos fijos aparte",
     f5Body: "Suscripciones, seguros y alquiler en su propia sección, para ver a dónde se va el mes.",
     f6Title: "Exporta y comparte",
@@ -513,6 +511,46 @@ export const es = {
     ctaTitle: "¿Te vas de viaje?",
     ctaBody: "Crea el viaje, invita a quien vaya contigo y olvídate de llevar la cuenta en el móvil de uno solo.",
     footer: "Hecho para no discutir por dinero al volver.",
+    second: "Salda las cuentas.",
+  },
+
+  demo: {
+    badge: "Ejemplo",
+    split: "Ver reparto",
+    return: "Ver pagos",
+    simulate: "Simular pagos",
+    undo: "Reiniciar ejemplo",
+    lodging: "Alojamiento",
+    dinner: "Cena",
+    tram: "Tranvía",
+    paid: "Pagó",
+    share: "Su parte",
+    person: "Persona",
+    perPerson: "Por persona",
+    suggestions: "Pagos sugeridos",
+    view: "Detalle del grupo",
+    personal: "Tu saldo",
+    open: "Pendientes",
+    settled: "Saldados",
+    all: "Todos",
+    sections: "Secciones",
+    noMatches: "No hay grupos en esta vista.",
+    source: "Código abierto",
+    privacy: "Privacidad",
+    by: "Hecho por",
+    retry: "Reintentar",
+    failed: "No se ha podido cargar la página.",
+    title: "Gastos compartidos",
+  },
+
+  session: {
+    signedInAs: "Sesión iniciada como {name}",
+    continueAs: "Continuar como {name}",
+    askAccess: "Pedir acceso",
+    pendingNote: "Esperando aprobación",
+    viewRequest: "Ver solicitud",
+    inviteNote: "Solo por invitación",
+    yourAccount: "Tu cuenta",
   },
 
   notFound: {
@@ -834,7 +872,7 @@ export const en: Messages = {
     nExpenses_other: "{count} expenses",
     nPeople_one: "{count} person",
     nPeople_other: "{count} people",
-    balances: "Balances",
+    balance: "Balance",
     byCategory: "By category",
     expenses: "Expenses",
     settleUp: "Settle up",
@@ -1103,24 +1141,23 @@ export const en: Messages = {
   },
 
   landing: {
-    headline: "Trip accounts, settled by the time you are home",
-    sub: "Log what everyone paid, in any currency, and TabUp works out who owes whom in the fewest possible payments.",
+    headline: "Split expenses.",
+    sub: "Track what everyone paid on a trip, at home or as a couple. TabUp works out each person’s share and who owes whom.",
     getStarted: "Create account",
-    accountHint:
-      "Already have an account? That same button is where you ask for access to this one.",
-    signIn: "Sign in",
+    accountHint: "Already have an account? That same button is where you ask for access to this one.",
+    signIn: "Open TabUp",
     demoTitle: "Weekend in Lisbon",
     demoTotal: "Total spent",
     demoSettle: "Who pays whom",
     features: "What it does",
-    f1Title: "Real multi-currency",
-    f1Body: "Live ECB rates, never invented ones. If no rate is available it says so instead of guessing.",
-    f2Title: "Split however you like",
-    f2Body: "Evenly, by percentage or by exact amount — with each person's share in money always on screen.",
-    f3Title: "Works with no signal",
-    f3Body: "Log an expense in a village with no coverage: it is kept on the phone and sent when you are back online.",
+    f1Title: "Multiple currencies",
+    f1Body: "Enter expenses in their original currency and see the conversion to your group’s currency.",
+    f2Title: "Flexible splits",
+    f2Body: "Split equally, by percentage or by the exact amount each person owes.",
+    f3Title: "Offline expenses",
+    f3Body: "Pending expenses stay on your device and sync when you’re back online.",
     f4Title: "Photograph the receipt",
-    f4Body: "Snap the bill and the amount, date, currency and category fill themselves in.",
+    f4Body: "Attach a receipt photo to each expense for later reference.",
     f5Title: "Fixed costs, separately",
     f5Body: "Subscriptions, insurance and rent in their own section, to see where the month goes.",
     f6Title: "Export and share",
@@ -1128,6 +1165,46 @@ export const en: Messages = {
     ctaTitle: "Going somewhere?",
     ctaBody: "Create the trip, invite whoever is coming, and stop keeping the accounts on one person's phone.",
     footer: "Built so nobody argues about money on the way home.",
+    second: "Settle up.",
+  },
+
+  demo: {
+    badge: "Example",
+    split: "View split",
+    return: "View payments",
+    simulate: "Simulate payments",
+    undo: "Reset example",
+    lodging: "Stay",
+    dinner: "Dinner",
+    tram: "Tram",
+    paid: "Paid",
+    share: "Share",
+    person: "Person",
+    perPerson: "Per person",
+    suggestions: "Suggested payments",
+    view: "Group details",
+    personal: "Your balance",
+    open: "Outstanding",
+    settled: "Settled",
+    all: "All",
+    sections: "Sections",
+    noMatches: "No groups in this view.",
+    source: "Open source",
+    privacy: "Privacy",
+    by: "Built by",
+    retry: "Try again",
+    failed: "This page could not be loaded.",
+    title: "Shared expenses",
+  },
+
+  session: {
+    signedInAs: "Signed in as {name}",
+    continueAs: "Continue as {name}",
+    askAccess: "Request access",
+    pendingNote: "Waiting for approval",
+    viewRequest: "View request",
+    inviteNote: "By invitation only",
+    yourAccount: "Your account",
   },
 
   notFound: {
@@ -1234,4 +1311,4 @@ export const en: Messages = {
   language: "Language",
 };
 
-export const MESSAGES: Record<Locale, Messages> = { es, en };
+export const MESSAGES: Record<Locale, Messages> = { es, en, fr, de };

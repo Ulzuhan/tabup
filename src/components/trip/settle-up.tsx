@@ -8,67 +8,33 @@ import { useT, useIntlLocale } from "@/i18n/provider";
 import { Button } from "@/components/ui/button";
 import { EmptyPanel } from "./empty-panel";
 
-/**
- * Who should pay whom, and what has been paid already.
- *
- * Two tabs rather than one because they answer different questions: the first is what
- * to do next, the second is what happened. Mixing them would leave nobody able to tell
- * a suggestion from a fact.
- */
-export function SettlementList({
-  settlements,
-  members,
-  currency,
-  onRecordPayment,
-}: {
+/** Suggestions open an editable draft. Only the dialog can record a payment. */
+export function SettlementList({ settlements, members, currency, onRecordPayment }: {
   settlements: Settlement[];
   members: Member[];
   currency: string;
-  onRecordPayment: () => void;
+  onRecordPayment: (suggestion?: Settlement) => void;
 }) {
   const t = useT();
-  const memberById = (id: string) => members.find((m) => m.id === id);
-
-  return (
-    <>
-      {settlements.length === 0 ? (
-        <div className="rounded-xl border border-primary/25 bg-primary/[0.06] px-6 py-10 text-center">
-          <CheckCircle2 className="mx-auto mb-3 size-7 text-primary" />
-          <p className="font-medium">{t("trip.allSettled")}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{t("trip.allSettledHint")}</p>
-        </div>
-      ) : (
-        <ul className="space-y-1.5">
-          {settlements.map((s, i) => {
-            const from = memberById(s.from);
-            const to = memberById(s.to);
-            return (
-              <li
-                key={`${s.from}-${s.to}-${i}`}
-                className="flex items-center gap-2.5 rounded-xl border border-border bg-card p-3"
-              >
-                <MemberAvatar emoji={from?.emoji} name={from?.name} size="sm" />
-                <span className="truncate text-sm font-medium">{from?.name}</span>
-                <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
-                <MemberAvatar emoji={to?.emoji} name={to?.name} size="sm" />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{to?.name}</span>
-                <Money
-                  amount={s.amount}
-                  currency={currency}
-                  className="shrink-0 text-sm font-semibold text-primary"
-                />
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      <Button variant="outline" className="h-11 w-full" onClick={onRecordPayment}>
-        <Wallet className="size-4" />
-        {t("trip.recordPayment")}
-      </Button>
-    </>
-  );
+  const member = (id: string) => members.find(m => m.id === id);
+  return <>
+    {settlements.length ? <ul>
+      {settlements.map(s => <li key={s.from + "-" + s.to}>
+        <button type="button" onClick={() => onRecordPayment(s)}>
+          <span className="sr-only">{t("trip.recordPayment")}</span>
+          <span><MemberAvatar emoji={member(s.from)?.emoji} name={member(s.from)?.name} size="sm"/>
+            <span className="truncate">{member(s.from)?.name}</span></span>
+          <ArrowRight size={15}/>
+          <span><MemberAvatar emoji={member(s.to)?.emoji} name={member(s.to)?.name} size="sm"/>
+            <span className="truncate">{member(s.to)?.name}</span></span>
+          <Money className="text-primary" amount={s.amount} currency={currency}/>
+        </button>
+      </li>)}
+    </ul> : <div className="tu-all-paid"><CheckCircle2 size={20}/>{t("trip.allSettledHint")}</div>}
+    <Button variant="outline" onClick={() => onRecordPayment()}>
+      <Wallet className="size-4"/>{t("trip.recordPayment")}
+    </Button>
+  </>;
 }
 
 export function PaymentHistory({

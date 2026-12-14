@@ -175,7 +175,7 @@ func Static() http.Handler {
 // few top-level strings.
 type Catalog map[string]any
 
-// Messages returns the catalog of every language, by locale ("es", "en").
+// Messages returns the catalog of every language, by locale.
 func Messages() (map[string]Catalog, error) {
 	var all map[string]Catalog
 	if err := json.Unmarshal(messagesJSON, &all); err != nil {
@@ -259,11 +259,11 @@ func isWord(s string) bool {
 func Templates() (*template.Template, error) {
 	funcs := template.FuncMap{
 		"t": func(c Catalog, key string) string { return c.T(key) },
-		// The landing's worked example: €246.80 in English, €246,80 in Spanish.
+		// The landing's worked example: the sample uses decimal commas outside English.
 		"euro": func(lang string, n float64) string {
 			s := fmt.Sprintf("%.2f", n)
-			if lang == "es" {
-				s = strings.Replace(s, ".", ",", 1)
+			if lang != "en" {
+				return strings.Replace(s, ".", ",", 1) + "\u00a0€"
 			}
 			return "€" + s
 		},

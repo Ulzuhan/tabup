@@ -1,14 +1,6 @@
-/**
- * Language handling.
- *
- * Deliberately NOT the sub-path routing Next's guide recommends (`/es/trip/abc`).
- * People have trip links saved and pasted into group chats, and prefixing every route
- * would break every one of them — for a two-language app that is a bad trade. The
- * locale rides in a cookie instead, falling back to the browser's Accept-Language, and
- * URLs stay exactly as they are.
- */
-
-export const LOCALES = ["es", "en"] as const;
+// Group and invite links keep their original paths. The home page reads
+// ?lang, and a cookie carries the choice to the server on private routes.
+export const LOCALES = ["es", "en", "fr", "de"] as const;
 export type Locale = (typeof LOCALES)[number];
 
 export const DEFAULT_LOCALE: Locale = "en";
@@ -17,6 +9,8 @@ export const LOCALE_COOKIE = "tabup_locale";
 export const LOCALE_NAMES: Record<Locale, string> = {
   es: "Español",
   en: "English",
+  fr: "Français",
+  de: "Deutsch",
 };
 
 export function isLocale(value: unknown): value is Locale {

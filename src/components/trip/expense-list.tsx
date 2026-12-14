@@ -12,7 +12,7 @@ import {
 import type { Expense, Member } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { CategoryBadge } from "@/components/category-icon";
-import { Money, currencySymbol, useAmountFormatter } from "@/components/money";
+import { Money, useAmountFormatter } from "@/components/money";
 import { useT, useIntlLocale, usePlural } from "@/i18n/provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,7 @@ export function ExpenseList({
   onDelete: (expenseId: string) => void;
   onViewReceipt: (file: string) => void;
 }) {
-  const fmt = useAmountFormatter();
+  const fmt = useAmountFormatter(currency);
   const t = useT();
   const plural = usePlural();
   const intlLocale = useIntlLocale();
@@ -85,7 +85,6 @@ export function ExpenseList({
               {formatDay(day, t, intlLocale)}
             </h3>
             <span className="tabular text-xs text-muted-foreground">
-              {currencySymbol(currency)}
               {fmt(dayExpenses.reduce((sum, e) => sum + e.amountBase, 0))}
             </span>
           </div>

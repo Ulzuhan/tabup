@@ -114,7 +114,7 @@ func TestPagesLandmarksAndLanguage(t *testing.T) {
 	if !strings.Contains(c.body, `<html lang="es" data-theme="light" class="h-full antialiased kc-light" data-kc-host="tabup">`) {
 		t.Errorf("language and theme from cookies: %.200s", c.body)
 	}
-	c = page(t, ts, "/login", "tabup_locale=fr; tabup_theme=blue")
+	c = page(t, ts, "/login", "tabup_locale=xx; tabup_theme=blue")
 	if !strings.Contains(c.body, `<html lang="en" class="h-full antialiased" data-kc-host="tabup">`) {
 		t.Errorf("unknown cookies fall back: %.200s", c.body)
 	}
@@ -248,7 +248,7 @@ func TestPagesLanding(t *testing.T) {
 	provider := pagesServer(t, pagesProvider)
 	c = page(t, provider, "/", "tabup_locale=es")
 	if !strings.Contains(c.body, `href="https://idp.example.invalid/if/flow/enroll/"`) ||
-		!strings.Contains(c.body, "¿Ya tienes cuenta?") || !strings.Contains(c.body, "€246,80") ||
+		!strings.Contains(c.body, "¿Ya tienes cuenta?") || !strings.Contains(c.body, "246,80\u00a0€") ||
 		!strings.Contains(c.body, `data-session-url="https://idp.example.invalid/api/session"`) {
 		t.Errorf("provider landing:\n%s", c.body)
 	}
@@ -359,6 +359,20 @@ func TestPagesEncodeURIComponent(t *testing.T) {
 	} {
 		if got := pagesEncodeURIComponent(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTabUpLanguages(t *testing.T) {
+	ts := pagesServer(t, config.Config{})
+	for lang, heading := range map[string]string{"es": "Comparte gastos.", "en": "Split expenses.", "fr": "Partagez les frais.", "de": "Kosten teilen."} {
+		c := page(t, ts, "/?lang="+lang, "tabup_locale=es")
+		if !strings.Contains(c.body, `<html lang="`+lang+`"`) || !strings.Contains(c.body, heading) {
+			t.Errorf("home page in %s", lang)
+		}
+		c = page(t, ts, "/login", "tabup_locale="+lang)
+		if !strings.Contains(c.body, `<html lang="`+lang+`"`) {
+			t.Errorf("locale cookie for %s", lang)
 		}
 	}
 }

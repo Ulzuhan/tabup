@@ -1,6 +1,8 @@
 package web
 
 import (
+	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -32,9 +34,9 @@ func TestCatalogAndFill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, locale := range []string{"es", "en"} {
+	for _, locale := range []string{"es", "en", "fr", "de"} {
 		c := all[locale]
-		// Every key the Go templates read, in both languages.
+		// Every key the Go templates read, in every language.
 		for _, key := range []string{
 			"language", "auth.signIn", "auth.name", "auth.email", "auth.password", "auth.passwordHint",
 			"settings.title", "admin.title", "recurring.tabRecurring", "reset.title", "trip.goHome",
@@ -73,5 +75,35 @@ func TestTemplatesParse(t *testing.T) {
 	}
 	if !strings.Contains(tmpl.DefinedTemplates(), "icon-compass") {
 		t.Error("icons not parsed")
+	}
+}
+
+// Missing placeholders silently lose amounts, names and counts in the client.
+func TestAllLocalePlaceholders(t *testing.T) {
+	all, err := Messages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars := regexp.MustCompile(`\{\w+\}`)
+	signature := func(s string) string {
+		matches := vars.FindAllString(s, -1)
+		sort.Strings(matches)
+		return strings.Join(matches, ",")
+	}
+	for section, data := range all["es"] {
+		fields, ok := data.(map[string]any)
+		if !ok {
+			continue
+		}
+		for field := range fields {
+			key := section + "." + field
+			want := signature(all["es"].T(key))
+			for _, locale := range []string{"en", "fr", "de"} {
+				value := all[locale].T(key)
+				if strings.TrimSpace(value) == "" || value == key || signature(value) != want {
+					t.Errorf("%s: check translation and variables for %s", locale, key)
+				}
+			}
+		}
 	}
 }
