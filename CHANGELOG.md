@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14 — 0.8.7 · Shared navigation
+
+- Use the shared KaiCorp app switcher in four languages. Keep language and
+  theme independent while preserving the current group and tab.
+
 ## 2026-12-08 — 0.8.6: dependency updates from Renovate
 
 Dependency updates that Renovate merged after CI passed. No change to
