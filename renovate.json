@@ -101,13 +101,21 @@
       "enabled": false
     },
     {
-      "description": "AU-3: parches, menores y digests entran solos cuando pasa el CI obligatorio de main.",
+      "description": "AU-3: parches, menores y digests entran solos cuando pasa el CI obligatorio de main. Fijar una imagen a su digest (pinDigest) también: la release semanal solo cuenta lo que mergea renovate[bot].",
       "matchUpdateTypes": [
         "minor",
         "patch",
-        "digest"
+        "digest",
+        "pinDigest"
       ],
       "automerge": true
+    },
+    {
+      "description": "Fijar no trae una imagen nueva: es el digest que hoy ya baja la etiqueta. Sin esto, el reposo de 3 días lo retiene para siempre, porque Docker no da fecha de publicación de un digest.",
+      "matchUpdateTypes": [
+        "pinDigest"
+      ],
+      "minimumReleaseAge": null
     },
     {
       "description": "AU-3: por debajo de 1.0 una menor puede romper. Van aparte y sin automerge, salvo golang.org/x y Trivy.",
