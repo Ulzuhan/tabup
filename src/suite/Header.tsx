@@ -33,7 +33,7 @@ export function Header({current, name, brandHref, brandLabel, languageNote, spri
       {slug === "trippanel" ? "tp" : slug === "labs" ? "K" : icon(slug === "account" ? "user" : slug)}
     </span>;
   const Switch = native ? "div" : "details";
-  return <header className="kn" lang={language} data-kc-version="0.2.0">
+  return <header className="kn" lang={language} data-kc-version="0.2.1">
     <div className="kn-bar">
       {entries.length > 0 && <Switch className="kn-switch">
         {native ? <button type="button" className="kn-trigger" popoverTarget="kc-app-switcher" aria-label={text("apps")} aria-controls="kc-app-switcher">{icon("grid")}</button> :
