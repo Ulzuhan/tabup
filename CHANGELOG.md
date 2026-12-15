@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15 — 0.9.1 · Language and theme preferences
+
+- Remember the selected language and theme when opening KaiCorp Account and
+  switching between hosted tools. Keep sign-in URLs and session handling
+  unchanged.
+
 ## 2026-12-14 — 0.9.0 · Shared expenses in four languages
 
 - Explore a weekend in Lisbon on the landing page. Switch between expenses
