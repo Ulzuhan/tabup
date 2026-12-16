@@ -80,7 +80,7 @@ export function ToolHeader({ current, brandHref="/", brandLabel, logo, languageN
   };
   const entries = showSwitcher ? catalog.services.filter(s => s.in_switcher).map(s => ({
     ...s,
-    href: current === s.slug ? "/" : s.url + "/?" + (signedIn ? "sso=1&" : "") + "lang=" + lang,
+    href: current === s.slug ? "/" : s.app_path ? s.url + s.app_path + "?lang=" + lang : s.url + "/?" + (signedIn ? "sso=1&" : "") + "lang=" + lang,
     description: text((s.slug + ".desc") as Key),
   })) : [];
   const languages = Object.entries(catalog.langs).map(([code, name]) => ({
