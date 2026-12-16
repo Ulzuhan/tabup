@@ -52,7 +52,7 @@ export function Header({current, name, brandHref, brandLabel, languageNote, spri
           <div className="kn-foot">
             <a href={links.labs} aria-current={current==="labs" ? "page" : undefined}>{icon("server")}KaiCorp Labs</a>
             <a href={links.account} aria-current={current==="account" ? "page" : undefined}>{icon("user")}{text("myAccount")}</a>
-            <a href={links.status} aria-current={current==="statusdrop" ? "page" : undefined}>{icon("statusdrop")}{text("statusShort")}</a>
+            <a href={links.status}>{icon("statusdrop")}{text("statusShort")}</a>
           </div>
         </nav>
       </Switch>}
