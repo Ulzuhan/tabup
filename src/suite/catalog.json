@@ -33,6 +33,7 @@
       "qr-forge.desc": "Dynamic QR codes",
       "pixelforge.desc": "Image tools",
       "statusdrop.desc": "Uptime monitoring",
+      "oneleft.desc": "Game library",
       "settings": "Settings",
       "leaving": "Signing out…",
       "newQR": "New QR",
@@ -68,6 +69,7 @@
       "qr-forge.desc": "Códigos QR dinámicos",
       "pixelforge.desc": "Edición de imágenes",
       "statusdrop.desc": "Monitorización",
+      "oneleft.desc": "Biblioteca de videojuegos",
       "settings": "Ajustes",
       "leaving": "Saliendo…",
       "newQR": "Nuevo QR",
@@ -103,6 +105,7 @@
       "qr-forge.desc": "QR codes dynamiques",
       "pixelforge.desc": "Outils d’image",
       "statusdrop.desc": "Surveillance",
+      "oneleft.desc": "Bibliothèque de jeux",
       "settings": "Paramètres",
       "leaving": "Déconnexion…",
       "newQR": "Nouveau QR",
@@ -138,6 +141,7 @@
       "qr-forge.desc": "Dynamische QR-Codes",
       "pixelforge.desc": "Bildbearbeitung",
       "statusdrop.desc": "Verfügbarkeit",
+      "oneleft.desc": "Spielesammlung",
       "settings": "Einstellungen",
       "leaving": "Abmeldung…",
       "newQR": "Neuer QR-Code",
@@ -211,6 +215,15 @@
       "app_path": "/app",
       "project_path": "/projects/statusdrop/",
       "account_id": "statusdrop",
+      "in_switcher": true
+    },
+    {
+      "slug": "oneleft",
+      "name": "OneLeft",
+      "url": "https://oneleft.kaicorplabs.com",
+      "app_path": "/",
+      "project_path": "/projects/oneleft/",
+      "account_id": "oneleft",
       "in_switcher": true
     }
   ]
