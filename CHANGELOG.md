@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21 — 0.9.3 · OneLeft
+
+- Add OneLeft to the app switcher in all four languages.
+
 ## 2026-12-16 — 0.9.2 · Status navigation
 
 - Open the StatusDrop dashboard from the app switcher. Keep System status on
