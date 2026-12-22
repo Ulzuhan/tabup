@@ -85,7 +85,9 @@ goes. They are deliberately separate: merging them into one list would make both
 A fixed cost is stored as a *rule*, not a ledger: amount, period, when it started and
 when it was cancelled. Any month, past or future, is computed from that — nothing is
 generated, nothing breaks because the app went unopened for a while, and cancelling
-something keeps the history of the months it was active.
+something keeps the history of the months it was active. Forecasts include the
+start instant and exclude the instant of cancellation. Calendar charges fall at
+midnight UTC. A start later that day moves the first charge to the next period.
 
 A week is 52 charges a year, not 48, so weekly items convert at ×52/12. A charge on the
 31st lands on the 28th in February rather than rolling into March. Both are covered by
@@ -806,12 +808,23 @@ so `cp` under a running server yields a snapshot missing writes, or a corrupt on
 checkpoint lands mid-copy. Each snapshot is integrity checked *before* older ones are
 rotated out, so a bad backup can never destroy the good ones. The snapshot is gzipped as
 `tabup-<time>.db.gz`, the photos go beside it as `receipts-<time>.tar.gz`, everything is
-readable by its owner only, and the newest `TABUP_BACKUP_KEEP` (14) of each are kept. With
-`TABUP_BACKUP_REMOTE` set, the snapshot is also handed to `rsync`; a failed photo archive or
-offsite copy is reported without losing the snapshot already taken.
+readable by its owner only, and the newest `TABUP_BACKUP_KEEP` (14) snapshots are kept
+with their matching archives. Before publishing the database, the backup checks
+each receipt referenced by the snapshot against the files written to the photo
+archive. A missing or empty photo stops the run before rotation. Retry after
+concurrent edits have finished.
+The optional remote copy sends only the compressed database. Keep a separate copy
+of the matching photo archive for a full restore. A failed transfer leaves the local
+files in place.
 
-Restore by stopping the server, gunzipping a snapshot over the database file, and
-starting it again.
+To restore, pick a snapshot and its photo archive with the **same UTC timestamp**.
+Use an empty, private directory. Decompress the database there and extract the
+archive beside it to recover `receipts/`. A snapshot without any receipt references
+can be restored without an archive. Check SQLite integrity and open the referenced
+photos before switching over. With the server stopped, preserve the previous data
+directory (including any WAL and SHM files), point `TABUP_DB` and `TABUP_DATA_DIR`
+at the restored copy and restart. Keep the previous directory until verification
+on the running app succeeds.
 
 **A new password** is set together with signing that account out everywhere, in one
 transaction, and the stored hash is checked with the server's own verification before it

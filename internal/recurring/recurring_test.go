@@ -320,6 +320,9 @@ func TestParityWithTypeScript(t *testing.T) {
 	}
 	for i, c := range cases {
 		next, ok := NextCharge(c.Item, c.From)
+		if ok && (!ActiveAt(c.Item, next) || next < c.From) {
+			t.Errorf("case %d: next charge is outside the active interval", i)
+		}
 		if ok != (c.Next != nil) || (ok && next != *c.Next) {
 			t.Errorf("case %d nextCharge: %d %v, want %v", i, next, ok, c.Next)
 		}
@@ -335,6 +338,49 @@ func TestParityWithTypeScript(t *testing.T) {
 		}
 		if got := MonthlyTotal([]Item{c.Item}, c.From); got != c.Monthly {
 			t.Errorf("case %d monthlyTotal: %v, want %v", i, got, c.Monthly)
+		}
+	}
+}
+
+// Both suites read the same independently specified dates.
+func TestChargeCalendar(t *testing.T) {
+	var cases []struct {
+		Period, Start, FromDate, End, Next string
+		Day, Total                         float64
+		Count                              int
+	}
+	raw, err := os.ReadFile("testdata/calendar.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) == 0 {
+		t.Fatal("calendar", err)
+	}
+	instant := func(s string) time.Time {
+		t.Helper()
+		if len(s) == 10 {
+			s += "T00:00:00Z"
+		}
+		dt, e := time.Parse(time.RFC3339, s)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return dt
+	}
+	for _, c := range cases {
+		from := instant(c.FromDate)
+		it := Item{Period: c.Period, StartedAt: float64(instant(c.Start).UnixMilli()), ChargeDay: c.Day, AmountBase: 30}
+		if c.End != "" {
+			it.EndedAt = ptr(float64(instant(c.End).UnixMilli()))
+		}
+		got := ""
+		if ms, ok := NextCharge(it, from.UnixMilli()); ok {
+			got = time.UnixMilli(ms).UTC().Format(time.DateOnly)
+		}
+		total := ChargedInMonth([]Item{it}, from.Year(), int(from.Month())-1)
+		count := len(Upcoming([]Item{it}, 30, from.UnixMilli()))
+		if got != c.Next || total != c.Total || count != c.Count {
+			t.Errorf("%+v: got next=%s, month=%g, upcoming=%d", c, got, total, count)
 		}
 	}
 }

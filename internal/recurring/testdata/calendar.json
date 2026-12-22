@@ -1,0 +1,18 @@
+[
+  {"period": "monthly", "start": "2027-01-20", "fromDate": "2027-01-01", "day": 10, "next": "2027-02-10", "total": 0, "count": 0},
+  {"period": "quarterly", "start": "2027-01-20", "fromDate": "2027-01-01", "day": 10, "next": "2027-04-10", "total": 0, "count": 0},
+  {"period": "yearly", "start": "2027-01-20", "fromDate": "2027-01-01", "day": 10, "next": "2028-01-10", "total": 0, "count": 0},
+  {"period": "weekly", "start": "2027-01-20", "fromDate": "2027-01-01", "day": 10, "next": "2027-01-20", "total": 60, "count": 2},
+  {"period": "monthly", "start": "2027-01-10", "fromDate": "2027-01-01", "day": 10, "next": "2027-01-10", "total": 30, "count": 1},
+  {"period": "monthly", "start": "2027-01-05", "fromDate": "2027-01-01", "day": 10, "next": "2027-01-10", "total": 30, "count": 1},
+  {"period": "monthly", "start": "2027-01-31", "fromDate": "2027-02-01", "day": 31, "next": "2027-02-28", "total": 30, "count": 1},
+  {"period": "monthly", "start": "2028-01-31", "fromDate": "2028-02-01", "day": 31, "next": "2028-02-29", "total": 30, "count": 1},
+  {"period": "yearly", "start": "2024-02-29", "fromDate": "2027-02-01", "day": 29, "next": "2027-02-28", "total": 30, "count": 1},
+  {"period": "quarterly", "start": "2026-10-01", "fromDate": "2027-02-01", "day": 10, "next": "2027-04-10", "total": 0, "count": 0},
+  {"period": "monthly", "start": "2026-12-01", "fromDate": "2027-01-01", "day": 10, "next": "2027-01-10", "total": 30, "count": 1},
+  {"period": "monthly", "start": "2027-03-20", "fromDate": "2027-01-01", "day": 10, "next": "2027-04-10", "total": 0, "count": 0},
+  {"period": "monthly", "start": "2027-01-10T11:00:00Z", "fromDate": "2027-01-01", "day": 10, "next": "2027-02-10", "total": 0, "count": 0},
+  {"period": "monthly", "start": "2026-12-10", "fromDate": "2027-01-01", "day": 10, "end": "2027-01-10", "next": "", "total": 0, "count": 0},
+  {"period": "monthly", "start": "2027-01-20", "fromDate": "2027-01-01", "day": 10, "end": "2027-02-10", "next": "", "total": 0, "count": 0},
+  {"period": "weekly", "start": "2027-01-20", "fromDate": "2027-01-01", "day": 10, "end": "2027-01-27", "next": "2027-01-20", "total": 30, "count": 1}
+]
