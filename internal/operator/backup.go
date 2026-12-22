@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -131,10 +132,8 @@ func (b *Backup) log(format string, args ...any) {
 	fmt.Fprintf(b.Out, "[%s] %s\n", b.now().UTC().Format("2006-01-02T15:04:05.000Z"), fmt.Sprintf(format, args...))
 }
 
-// Run takes, verifies and compresses one snapshot, archives the receipt
-// photos, copies the snapshot offsite when configured, and rotates. Only the
-// snapshot itself can fail the run: a failed photo archive or offsite copy is
-// reported and the verified snapshot is kept.
+// Run publishes the compressed database only after every referenced photo
+// has reached the archive. An incomplete run cannot trigger rotation or rsync.
 func (b *Backup) Run(ctx context.Context) error {
 	if _, err := os.Stat(b.DBPath); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -154,6 +153,7 @@ func (b *Backup) Run(ctx context.Context) error {
 	stamp := started.UTC().Format("2006-01-02T15-04-05")
 	snapshot := filepath.Join(dest, "tabup-"+stamp+".db")
 	compressed := snapshot + ".gz"
+	archive := filepath.Join(dest, "receipts-"+stamp+".tar.gz")
 
 	source, err := openReadOnly(b.DBPath)
 	if err != nil {
@@ -171,6 +171,14 @@ func (b *Backup) Run(ctx context.Context) error {
 	}
 	f.Close()
 	defer removeSnapshot(snapshot)
+	for _, output := range []string{compressed, archive} {
+		if _, statErr := os.Lstat(output); !errors.Is(statErr, fs.ErrNotExist) {
+			if statErr != nil {
+				return statErr
+			}
+			return fmt.Errorf("backup already exists: %s", output)
+		}
+	}
 	if err := copyDatabase(ctx, source, snapshot); err != nil {
 		return fmt.Errorf("snapshot: %w", err)
 	}
@@ -184,37 +192,54 @@ func (b *Backup) Run(ctx context.Context) error {
 		return fmt.Errorf("Integrity check failed: %s", integrity)
 	}
 
-	size, err := gzipFile(snapshot, compressed)
+	// Read references from the frozen copy, never from the evolving live DB.
+	copyDB, err := openReadOnly(snapshot)
 	if err != nil {
-		return fmt.Errorf("compress the snapshot: %w", err)
+		return err
 	}
-	removeSnapshot(snapshot)
-	b.log("%s — %d trips, %d expenses, %.1f KiB", compressed, trips, expenses, float64(size)/1024)
+	refs, err := receiptReferences(ctx, copyDB)
+	copyDB.Close()
+	if err != nil {
+		return fmt.Errorf("read snapshot receipts: %w", err)
+	}
 
-	// ── Orphan photos ──
-	// A photo is stored the moment it is scanned, before the expense exists,
-	// so abandoning the form leaves one behind. The age check is what stops a
-	// scan in progress from being deleted out from under the person doing it.
-	if orphans, err := sweepOrphans(ctx, source, b.ReceiptsDir, started.Add(-orphanAge)); err != nil {
+	// Sweep with live references, retaining any file required by the snapshot.
+	if orphans, err := sweepOrphans(ctx, source, b.ReceiptsDir, started.Add(-orphanAge), refs); err != nil {
 		fmt.Fprintf(b.Err, "Orphan sweep failed: %v\n", err)
 	} else if orphans > 0 {
 		b.log("removed %d orphaned %s", orphans, plural(int64(orphans), "photo"))
 	}
 
-	// ── Receipt photos ──
-	// The database records which photo belongs to which expense, but the
-	// photos live on disk. Backing up only the database would restore a trip
-	// whose receipts are all broken images, so they travel together.
-	if _, err := os.Stat(b.ReceiptsDir); err == nil {
-		archive := filepath.Join(dest, "receipts-"+stamp+".tar.gz")
-		if size, err := archiveDir(b.ReceiptsDir, archive); err != nil {
-			// A failed photo archive must not lose the database snapshot that
-			// already succeeded.
-			fmt.Fprintf(b.Err, "Receipt archive failed: %v\n", err)
-		} else {
-			b.log("%s — %.1f MiB of photos", archive, float64(size)/1024/1024)
+	// Keep the database name as the commit point. A concurrent edit can
+	// remove a photo between the SQLite backup and the directory walk.
+	havePhotos := false
+	if _, statErr := os.Stat(b.ReceiptsDir); statErr == nil {
+		size, err := archiveDir(b.ReceiptsDir, archive, refs)
+		if err != nil {
+			return fmt.Errorf("receipt archive: %w", err)
 		}
+		havePhotos = true
+		if err := syncBackupDir(dest); err != nil {
+			return fmt.Errorf("persist receipt archive: %w", err)
+		}
+		b.log("%s — %.1f MiB of photos", archive, float64(size)/1024/1024)
+	} else if !errors.Is(statErr, fs.ErrNotExist) || len(refs) > 0 {
+		return fmt.Errorf("receipt directory for snapshot: %w", statErr)
 	}
+
+	size, err := gzipFile(snapshot, compressed)
+	if err != nil {
+		if havePhotos {
+			os.Remove(archive)
+		}
+		return fmt.Errorf("compress the snapshot: %w", err)
+	}
+	// The database is now visible. Keep both files even if syncing its
+	// directory entry fails, and leave the previous generation untouched.
+	if err := syncBackupDir(dest); err != nil {
+		return fmt.Errorf("persist snapshot: %w", err)
+	}
+	b.log("%s — %d trips, %d expenses, %.1f KiB", compressed, trips, expenses, float64(size)/1024)
 
 	// ── Offsite copy, when one is configured ──
 	if b.Remote != "" {
@@ -234,6 +259,20 @@ func (b *Backup) Run(ctx context.Context) error {
 
 	// ── Rotate ──
 	return b.rotate(dest)
+}
+
+// Linux needs the directory synced separately from the file to make a
+// rename durable. Other platforms may not support syncing directories.
+func syncBackupDir(path string) error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }
 
 // copyDatabase is better-sqlite3's db.backup(): the online backup API, all
@@ -373,9 +412,26 @@ func writeAtomically(dst string, write func(io.Writer) error) (int64, error) {
 	return info.Size(), nil
 }
 
+func receiptReferences(ctx context.Context, source *sql.DB) (map[string]bool, error) {
+	rows, err := source.QueryContext(ctx, "SELECT trip_id, receipt FROM expenses WHERE receipt IS NOT NULL AND receipt != ''")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	refs := make(map[string]bool)
+	for rows.Next() {
+		var trip, photo string
+		if err := rows.Scan(&trip, &photo); err != nil {
+			return nil, err
+		}
+		refs[trip+"/"+photo] = true
+	}
+	return refs, rows.Err()
+}
+
 // sweepOrphans removes photos older than cutoff that no expense points at, as
 // the script did: only files inside a trip's folder, never the folders.
-func sweepOrphans(ctx context.Context, source *sql.DB, root string, cutoff time.Time) (int, error) {
+func sweepOrphans(ctx context.Context, source *sql.DB, root string, cutoff time.Time, snapshot map[string]bool) (int, error) {
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
@@ -384,20 +440,8 @@ func sweepOrphans(ctx context.Context, source *sql.DB, root string, cutoff time.
 		return 0, err
 	}
 
-	referenced := map[string]bool{}
-	rows, err := source.QueryContext(ctx, "SELECT trip_id, receipt FROM expenses WHERE receipt IS NOT NULL")
+	referenced, err := receiptReferences(ctx, source)
 	if err != nil {
-		return 0, err
-	}
-	for rows.Next() {
-		var trip, receipt sql.NullString
-		if err := rows.Scan(&trip, &receipt); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		referenced[trip.String+"/"+receipt.String] = true
-	}
-	if err := rows.Close(); err != nil {
 		return 0, err
 	}
 
@@ -412,7 +456,8 @@ func sweepOrphans(ctx context.Context, source *sql.DB, root string, cutoff time.
 			return removed, err
 		}
 		for _, file := range files {
-			if referenced[tripDir.Name()+"/"+file.Name()] {
+			key := tripDir.Name() + "/" + file.Name()
+			if referenced[key] || snapshot[key] {
 				continue
 			}
 			path := filepath.Join(dir, file.Name())
@@ -431,7 +476,7 @@ func sweepOrphans(ctx context.Context, source *sql.DB, root string, cutoff time.
 
 // archiveDir is `tar -czf archive -C <parent> <dir>`: the directory and
 // everything under it, named from the directory itself (receipts/...).
-func archiveDir(dir, archive string) (int64, error) {
+func archiveDir(dir, archive string, missing map[string]bool) (int64, error) {
 	parent := filepath.Dir(dir)
 	return writeAtomically(archive, func(w io.Writer) error {
 		zw := gzip.NewWriter(w)
@@ -473,11 +518,21 @@ func archiveDir(dir, archive string) (int64, error) {
 				return err
 			}
 			defer f.Close()
-			_, err = io.Copy(tw, f)
+			n, err := io.Copy(tw, f)
+			if err == nil && n > 0 && n == header.Size {
+				key, err := filepath.Rel(dir, path)
+				if err != nil {
+					return err
+				}
+				delete(missing, filepath.ToSlash(key))
+			}
 			return err
 		})
 		if err != nil {
 			return err
+		}
+		if len(missing) > 0 {
+			return fmt.Errorf("%d referenced receipt(s) missing from archive", len(missing))
 		}
 		if err := tw.Close(); err != nil {
 			return err
@@ -486,7 +541,9 @@ func archiveDir(dir, archive string) (int64, error) {
 	})
 }
 
-// rotate keeps the newest Keep snapshots and the newest Keep photo archives.
+// rotate keeps the newest Keep snapshots and their matching photo archives.
+// A crash can leave a TAR without its database. That extra TAR must never
+// evict the receipts of a database that we still keep.
 // The names sort by time because the stamp is in them.
 func (b *Backup) rotate(dest string) error {
 	if b.Keep <= 0 {
@@ -517,7 +574,21 @@ func (b *Backup) rotate(dest string) error {
 		return names[:len(names)-b.Keep]
 	}
 	old, oldPhotos := oldest(snapshots), oldest(photos)
-	for _, name := range append(append([]string{}, old...), oldPhotos...) {
+	for _, name := range old {
+		if err := os.Remove(filepath.Join(dest, name)); err != nil {
+			return err
+		}
+	}
+	for _, name := range oldPhotos {
+		stamp := strings.TrimSuffix(strings.TrimPrefix(name, "receipts-"), ".tar.gz")
+		db := filepath.Join(dest, "tabup-"+stamp+".db")
+		// The temporary SQLite file also protects concurrent snapshots.
+		if _, err := os.Stat(db); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if _, err := os.Stat(db + ".gz"); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err := os.Remove(filepath.Join(dest, name)); err != nil {
 			return err
 		}

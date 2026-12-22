@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { monthlyEquivalent, nextCharge, upcoming, chargedInMonth, activeAt } from "../src/lib/recurring.ts";
 
 let pass = 0, fail = 0;
@@ -53,6 +54,19 @@ console.log("\nPróximos 30 días");
 const weekly = { ...base, amountBase: 5, period: "weekly", startedAt: d("2026-08-01") };
 const list = upcoming([weekly], 30, d("2026-08-01"));
 check("semanal aparece 5 veces en 30 días", list.length, 5);
+
+const fixtures = new URL("../internal/recurring/testdata/calendar.json", import.meta.url);
+for (const c of JSON.parse(readFileSync(fixtures, "utf8"))) {
+  const from = new Date(c.fromDate);
+  const item = { ...base, amountBase: 30, period: c.period, chargeDay: c.day,
+    startedAt: Date.parse(c.start), endedAt: c.end ? Date.parse(c.end) : null };
+  const next = nextCharge(item, from.getTime());
+  check([c.period, c.start, c.fromDate, c.end].filter(Boolean).join(" "), [
+    next == null ? "" : new Date(next).toISOString().slice(0, 10),
+    chargedInMonth([item], from.getUTCFullYear(), from.getUTCMonth()),
+    upcoming([item], 30, from.getTime()).length,
+  ], [c.next, c.total, c.count]);
+}
 
 console.log(`\n${pass} pasan, ${fail} fallan`);
 process.exit(fail ? 1 : 0);

@@ -60,7 +60,7 @@ export function activeInMonth(item: Recurring, year: number, month: number): boo
   const first = Date.UTC(year, month, 1);
   const last = Date.UTC(year, month + 1, 1) - 1;
   if (item.startedAt > last) return false;
-  return item.endedAt == null || item.endedAt >= first;
+  return item.endedAt == null || item.endedAt > first;
 }
 
 export function monthlyTotal(items: Recurring[], at = Date.now()): number {
@@ -80,7 +80,7 @@ export function byCategory(items: Recurring[], at = Date.now()): [string, number
 }
 
 /**
- * The next date an item is charged, at or after `from`.
+ * The next charge at or after both the start and query time, before cancellation.
  *
  * The charge day is clamped to the length of the month, so something billed on the 31st
  * lands on the 28th in February rather than silently rolling into March — which is what
@@ -89,7 +89,8 @@ export function byCategory(items: Recurring[], at = Date.now()): [string, number
 export function nextCharge(item: Recurring, from = Date.now()): number | null {
   if (item.endedAt != null && item.endedAt <= from) return null;
 
-  const start = new Date(Math.max(item.startedAt, from));
+  const earliest = Math.max(item.startedAt, from);
+  const start = new Date(earliest);
   const clampDay = (year: number, month: number) =>
     Math.min(item.chargeDay, new Date(Date.UTC(year, month + 1, 0)).getUTCDate());
 
@@ -104,7 +105,7 @@ export function nextCharge(item: Recurring, from = Date.now()): number | null {
     const month = (item.chargeMonth ?? new Date(item.startedAt).getUTCMonth() + 1) - 1;
     let year = start.getUTCFullYear();
     candidate = new Date(Date.UTC(year, month, clampDay(year, month)));
-    if (candidate.getTime() < from) {
+    if (candidate.getTime() < earliest) {
       year += 1;
       candidate = new Date(Date.UTC(year, month, clampDay(year, month)));
     }
@@ -121,7 +122,7 @@ export function nextCharge(item: Recurring, from = Date.now()): number | null {
     }
 
     candidate = new Date(Date.UTC(year, month, clampDay(year, month)));
-    if (candidate.getTime() < from) {
+    if (candidate.getTime() < earliest) {
       month += step;
       year += Math.floor(month / 12);
       month = ((month % 12) + 12) % 12;
@@ -130,7 +131,7 @@ export function nextCharge(item: Recurring, from = Date.now()): number | null {
   }
 
   const time = candidate.getTime();
-  if (item.endedAt != null && time > item.endedAt) return null;
+  if (item.endedAt != null && time >= item.endedAt) return null;
   return time;
 }
 

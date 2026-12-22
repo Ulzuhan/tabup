@@ -70,7 +70,7 @@ func ActiveInMonth(it Item, year, month int) bool {
 	if int64(it.StartedAt) > last {
 		return false
 	}
-	return it.EndedAt == nil || int64(*it.EndedAt) >= first
+	return it.EndedAt == nil || int64(*it.EndedAt) > first
 }
 
 // MonthlyTotal is monthlyTotal().
@@ -131,7 +131,7 @@ func floorDiv(a, b int) int {
 }
 
 // NextCharge is nextCharge(): the next date an item is charged at or after
-// from, ok=false when there is none. The charge day is clamped to the
+// max(startedAt, from), strictly before cancellation, ok=false when there is none. The charge day is clamped to the
 // month's length, so the 31st lands on the 28th in February rather than
 // rolling into March.
 func NextCharge(it Item, from int64) (int64, bool) {
@@ -139,7 +139,8 @@ func NextCharge(it Item, from int64) (int64, bool) {
 	if it.EndedAt != nil && int64(*it.EndedAt) <= from {
 		return 0, false
 	}
-	start := utc(max(startedAt, from))
+	earliest := max(startedAt, from)
+	start := utc(earliest)
 	chargeDay := int(it.ChargeDay)
 	clampDay := func(year, month int) int {
 		return min(chargeDay, utc(dateUTC(year, month+1, 0)).Day())
@@ -161,7 +162,7 @@ func NextCharge(it Item, from int64) (int64, bool) {
 		}
 		year := start.Year()
 		candidate = dateUTC(year, month, clampDay(year, month))
-		if candidate < from {
+		if candidate < earliest {
 			year++
 			candidate = dateUTC(year, month, clampDay(year, month))
 		}
@@ -178,7 +179,7 @@ func NextCharge(it Item, from int64) (int64, bool) {
 			month -= (((month - base) % 3) + 3) % 3
 		}
 		candidate = dateUTC(year, month, clampDay(year, month))
-		if candidate < from {
+		if candidate < earliest {
 			month += step
 			year += floorDiv(month, 12)
 			month = ((month % 12) + 12) % 12
@@ -186,7 +187,7 @@ func NextCharge(it Item, from int64) (int64, bool) {
 		}
 	}
 
-	if it.EndedAt != nil && candidate > int64(*it.EndedAt) {
+	if it.EndedAt != nil && candidate >= int64(*it.EndedAt) {
 		return 0, false
 	}
 	return candidate, true

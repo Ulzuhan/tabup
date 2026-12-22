@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql"
+	"image/jpeg"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Ulzuhan/tabup/internal/db"
+	"github.com/Ulzuhan/tabup/internal/receipts"
 )
 
 // A live-looking install: a migrated database with one trip and two
@@ -94,6 +96,7 @@ func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 
 func TestBackupSnapshotIsVerifiedCompressedAndPrivate(t *testing.T) {
 	in := newInstall(t)
+	in.exec(t, "UPDATE expenses SET receipt = NULL") // No stored photos in this installation.
 	// A write still in the -wal, not checkpointed: a copy of the .db file
 	// alone would miss it, the backup API must not.
 	in.exec(t, `INSERT INTO trips (id, name, currency, created_at, updated_at) VALUES ('t2', 'Oporto', 'EUR', 2, 2)`)
@@ -346,6 +349,7 @@ func TestBackupOffsiteCopy(t *testing.T) {
 		t.Skip("uses a shell script as rsync")
 	}
 	in := newInstall(t)
+	in.exec(t, "UPDATE expenses SET receipt = NULL") // No stored photos in this installation.
 	dest := filepath.Join(in.dir, "backups")
 	argsFile := filepath.Join(in.dir, "rsync-args")
 
@@ -431,5 +435,209 @@ func TestBackupFromEnv(t *testing.T) {
 		if got := keepFrom(raw); got != want {
 			t.Errorf("keepFrom(%q) = %d, want %d", raw, got, want)
 		}
+	}
+}
+
+func TestBackupIncompleteReceiptsNeverRotate(t *testing.T) {
+	for _, mode := range []string{"absent", "replaced", "empty"} {
+		t.Run(mode, func(t *testing.T) {
+			in := newInstall(t)
+			dest := filepath.Join(in.dir, "backups")
+			b, _, _ := in.backup(dest)
+			b.Keep = 1
+			now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+			b.Now = func() time.Time { return now }
+			photo := in.photo(t, "t1", "kept.jpg", time.Hour)
+			if err := b.Run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			good := strings.Join(names(t, dest), ",")
+			now = now.Add(time.Hour)
+			switch mode {
+			case "absent":
+				if err := os.RemoveAll(in.receipts); err != nil {
+					t.Fatal(err)
+				}
+			case "replaced":
+				if err := os.Rename(photo, filepath.Join(filepath.Dir(photo), "other.jpg")); err != nil {
+					t.Fatal(err)
+				}
+			case "empty":
+				if err := os.Truncate(photo, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := b.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "receipt") {
+				t.Fatalf("incomplete run: %v", err)
+			}
+			if got := strings.Join(names(t, dest), ","); got != good {
+				t.Fatalf("expected %s, got %s", good, got)
+			}
+		})
+	}
+}
+
+func TestArchivedPhotosUseSnapshotReferences(t *testing.T) {
+	in := newInstall(t)
+	photo := in.photo(t, "t1", "kept.jpg", 48*time.Hour)
+	refs, err := receiptReferences(t.Context(), in.sqlDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.exec(t, "DELETE FROM expenses WHERE id='e1'")
+	if n, err := sweepOrphans(t.Context(), in.sqlDB, in.receipts, time.Now().Add(-24*time.Hour), refs); err != nil || n != 0 {
+		t.Fatalf("sweep %d: %v", n, err)
+	}
+	if err := os.Remove(photo); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(in.dir, "receipts.tar.gz")
+	if _, err := archiveDir(in.receipts, archive, refs); err == nil || exists(archive) || exists(archive+".partial") {
+		t.Fatal("incomplete archive published")
+	}
+}
+
+func TestRotationKeepsReceiptsPairedWithRetainedSnapshots(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{
+		"tabup-2026-12-01T00-00-00.db.gz", "receipts-2026-12-01T00-00-00.tar.gz",
+		"receipts-2026-12-02T00-00-00.tar.gz", // interrupted before DB publication
+		"tabup-2026-12-03T00-00-00.db.gz", "receipts-2026-12-03T00-00-00.tar.gz",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := (&Backup{Keep: 2}).rotate(dir); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(filepath.Join(dir, "receipts-2026-12-01T00-00-00.tar.gz")) {
+		t.Fatal("extra archive evicted receipts belonging to a retained snapshot")
+	}
+}
+
+// The sweep happens after the SQLite snapshot and before the TAR. Its first
+// log record provides a deterministic point to commit a concurrent edit.
+type editAfterSweep func()
+
+func (edit editAfterSweep) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(" orphaned ")) {
+		edit()
+	}
+	return len(p), nil
+}
+
+func TestBackupPhotoRoundTripAfterConcurrentEdit(t *testing.T) {
+	for _, action := range []string{"delete", "replace"} {
+		t.Run(action, func(t *testing.T) {
+			in := newInstall(t)
+			const trip = "0123456789abcdef"
+			in.exec(t, "UPDATE expenses SET receipt=NULL")
+			in.exec(t, "INSERT INTO trips(id,name,currency,created_at,updated_at) VALUES(?, 'Porto','EUR',1,1)", trip)
+			in.exec(t, "INSERT INTO members(id,trip_id,name) VALUES('m3',?,'Ana')", trip)
+			store := receipts.New(receipts.Options{Dir: in.receipts})
+			save := func(input string) *receipts.Stored {
+				data, err := os.ReadFile(filepath.Join("..", "receipts", "testdata", input))
+				if err != nil {
+					t.Fatal(err)
+				}
+				photo, err := store.Save(t.Context(), trip, data)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return photo
+			}
+			old := save("red-corner-lossless.webp")
+			in.exec(t, "INSERT INTO expenses(id,trip_id,description,amount,currency,amount_base,paid_by,date,receipt) VALUES('e3',?,'Dinner',7,'EUR',7,'m3',1,?)", trip, old.Filename)
+			dest := filepath.Join(in.dir, "backups")
+			b, _, _ := in.backup(dest)
+			now := time.Now()
+			b.Now = func() time.Time { return now }
+			b.Keep = 1
+			if err := b.Run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			pair := names(t, dest)
+			if len(pair) != 2 {
+				t.Fatalf("expected a pair: %v", pair)
+			}
+			in.photo(t, trip, "orphan.jpg", 2*orphanAge)
+			now = now.Add(time.Minute)
+			edited := false
+			b.Out = editAfterSweep(func() {
+				if action == "delete" {
+					in.exec(t, "DELETE FROM expenses WHERE id='e3'")
+				} else {
+					current := save("red-corner-o6.webp")
+					in.exec(t, "UPDATE expenses SET receipt=? WHERE id='e3'", current.Filename)
+				}
+				if err := store.Delete(t.Context(), trip, old.Filename); err != nil {
+					t.Fatal(err)
+				}
+				edited = true
+			})
+			if err := b.Run(t.Context()); !edited || err == nil || !strings.Contains(err.Error(), "receipt") {
+				t.Fatalf("incomplete snapshot after %s, edit=%t, err=%v", action, edited, err)
+			}
+			if got := names(t, dest); strings.Join(got, ",") != strings.Join(pair, ",") {
+				t.Fatalf("lost the complete snapshot: %v", got)
+			}
+			// Open the actual retained pair using the reference from the restored DB.
+			read := func(name string) []byte {
+				file, err := os.Open(filepath.Join(dest, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer file.Close()
+				r, err := gzip.NewReader(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer r.Close()
+				data, err := io.ReadAll(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return data
+			}
+			path := filepath.Join(in.dir, "restored.db")
+			if err := os.WriteFile(path, read(pair[1]), 0600); err != nil {
+				t.Fatal(err)
+			}
+			frozen, err := openReadOnly(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer frozen.Close()
+			refs, err := receiptReferences(t.Context(), frozen)
+			if err != nil || len(refs) != 1 || !refs[trip+"/"+old.Filename] {
+				t.Fatalf("restored receipts: %v %v", refs, err)
+			}
+			tr := tar.NewReader(bytes.NewReader(read(pair[0])))
+			for {
+				h, err := tr.Next()
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				key := strings.TrimPrefix(h.Name, "receipts/")
+				if !refs[key] {
+					continue
+				}
+				data, err := io.ReadAll(tr)
+				if err != nil || !bytes.Equal(data, old.Sanitised) {
+					t.Fatal("changed JPEG")
+				}
+				if _, err := jpeg.Decode(bytes.NewReader(data)); err != nil {
+					t.Fatal(err)
+				}
+				delete(refs, key)
+			}
+			if len(refs) > 0 {
+				t.Fatal("JPEG missing from retained pair")
+			}
+		})
 	}
 }
