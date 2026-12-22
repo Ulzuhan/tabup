@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-22 — 0.9.5 · Recurring charges and receipt backups
+
+- Start forecasts at the first scheduled charge on or after the start of
+  a recurring expense. Exclude charges at the instant of cancellation.
+- Check every receipt photo referenced by a snapshot before publishing the
+  database backup. Keep matching photo archives when rotating older backups.
+
 ## 2026-12-21 — 0.9.4 · Games
 
 - Add Games to the app switcher in all four languages.
