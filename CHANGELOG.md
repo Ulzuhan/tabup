@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-23 — 0.10.0 · Balances and partial payments
+
+- Preview every share down to the last cent. Show how much each person
+  will owe or receive after a partial payment. Flag any excess before saving.
+- Keep earlier settlements intact when rounding tied shares. Separate
+  repayments from the cost of expenses in the group view, printout and
+  detailed CSV. Keep the original CSV available to existing clients.
+- Show the exchange rate and converted amount. Preserve the original
+  conversion when editing a note and ask for review if the quote changes.
+- Reuse the same identifier on retries so an interrupted response cannot
+  duplicate an expense, a payment or its activity entry. Keep pending
+  entries with the account that created them.
+- Update the English, Spanish, French and German interfaces.
+
 ## 2026-12-23 — 0.9.6 · Shared navigation
 
 - Update the shared navigation to 0.2.2. Keep the existing app switcher links when there are no theme-specific alternatives.
