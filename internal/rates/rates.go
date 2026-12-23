@@ -15,11 +15,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math"
+	"math/big"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -59,6 +62,7 @@ type Table struct {
 type Conversion struct {
 	Amount   float64
 	RateUsed bool
+	Rate     float64 // source units per one unit of the group currency
 }
 
 // Options configures a Service.
@@ -284,10 +288,16 @@ func (s *Service) fetchTable(ctx context.Context, day string) map[string]float64
 		return nil
 	}
 	var data struct {
+		Base  string             `json:"base"`
 		Rates map[string]float64 `json:"rates"`
 	}
-	if err := json.NewDecoder(res.Body).Decode(&data); err != nil {
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&data); err != nil || (data.Base != "" && data.Base != "EUR") || len(data.Rates) == 0 {
 		return nil
+	}
+	for _, n := range data.Rates {
+		if !validRate(n) {
+			return nil
+		}
 	}
 	return data.Rates
 }
@@ -319,21 +329,32 @@ func (s *Service) Convert(ctx context.Context, amount float64, from, to string, 
 		return table.Rates[code]
 	}
 	f, t := rate(from), rate(to)
-	if f == 0 || t == 0 || math.IsNaN(f) || math.IsNaN(t) {
+	if !validRate(f) || !validRate(t) || !validRate(f/t) {
 		return Conversion{}, fmt.Errorf("%w for %s → %s", ErrNoRate, from, to)
 	}
-	return Conversion{Amount: roundCents((amount / f) * t), RateUsed: table.Exact}, nil
+	return Conversion{Amount: convertCents(amount, f, t), RateUsed: table.Exact, Rate: f / t}, nil
 }
 
-// roundCents is Math.round(n * 100) / 100 (halves towards +∞), -0 as 0.
-func roundCents(n float64) float64 {
-	x := n * 100
-	if math.IsNaN(x) || math.IsInf(x, 0) {
-		return x / 100
+func validRate(n float64) bool { return n > 0 && !math.IsInf(n, 0) && !math.IsNaN(n) }
+
+// Use the decimal values as exchanged with the client and the rate provider.
+// Round only the final quotient. 0.82 GBP at 0.80 GBP/EUR is 102.5 cents,
+// even on machines where float64(0.82 / 0.80) is just below 1.025.
+func convertCents(amount, from, to float64) float64 {
+	if math.IsInf(amount, 0) || math.IsNaN(amount) {
+		return amount
 	}
-	r := math.Floor(x)
-	if x-r >= 0.5 {
-		r++
+	decimal := func(n float64) *big.Rat {
+		r, _ := new(big.Rat).SetString(strconv.FormatFloat(n, 'f', -1, 64))
+		return r
 	}
-	return r/100 + 0
+	v := decimal(amount)
+	v.Mul(v, decimal(to)).Quo(v, decimal(from)).Mul(v, big.NewRat(100, 1)).Add(v, big.NewRat(1, 2))
+	cents := new(big.Int).Div(v.Num(), v.Denom())
+	result, _ := cents.Float64()
+	return result/100 + 0
 }
+
+// RoundAmount supports existing API clients that send fractions of a cent.
+func RoundAmount(amount float64) float64 { return convertCents(amount, 1, 1) }
+func roundCents(n float64) float64       { return RoundAmount(n) }

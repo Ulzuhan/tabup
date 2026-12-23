@@ -99,13 +99,13 @@ var ErrNoRate = errors.New("no exchange rate available")
 
 // Conversion is Conversion of src/lib/rates.ts.
 type Conversion struct {
-	// Amount is the converted amount rounded to cents
-	// (Math.round(n * 100) / 100).
+	// Amount is the converted amount rounded to cents.
 	Amount float64
 	// RateUsed is false when the rate was not the one that applied (stale
 	// cache, or today's table standing in for a day that could not be
 	// fetched); it becomes the row's rate_available.
 	RateUsed bool
+	Rate     float64 // source units per group unit, if available
 }
 
 // Rates converts between currencies as of a day.

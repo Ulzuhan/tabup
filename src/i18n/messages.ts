@@ -38,7 +38,7 @@ export const es = {
    */
   errors: {
     split_empty: "Un gasto tiene que repartirse entre alguien",
-    amount_not_a_number: "Ese importe no es un número. Usa el punto para los decimales: 12.50",
+    amount_not_a_number: "Usa un importe como 12,50 o 12.50.",
     bad_json: "La petición no llegó bien formada",
     missing_field: "Falta un dato obligatorio",
     invalid_member: "Esa persona no está en este grupo",
@@ -76,6 +76,8 @@ export const es = {
     budget_range: "El presupuesto tiene que ser un número positivo y no pasar de mil millones",
     invalid_date: "Esa fecha no vale",
     settle_self: "No puedes saldar cuentas contigo",
+    entry_changed: "El importe o los datos del grupo han cambiado. Revísalos antes de guardar.",
+    conversion_too_small: "El importe convertido se redondea a cero en la moneda del grupo.",
     rate_unavailable: "No hay cambio de {from} a {to} para ese día",
     trip_limit: "Esta cuenta ha llegado a su tope de grupos",
     name_required: "Hace falta un nombre",
@@ -282,7 +284,7 @@ export const es = {
 
   settle: {
     title: "Apuntar un pago",
-    subtitle: "Dinero que ha cambiado de manos fuera de la app, en {currency}.",
+    subtitle: "Registra dinero ya entregado. Los saldos se calculan en {currency}.",
     from: "De",
     to: "Para",
     whoPaid: "Quién pagó",
@@ -365,16 +367,43 @@ export const es = {
     deleteHint: "No tiene vuelta atrás. Los saldos se actualizan al momento.",
   },
 
+  ledger: {
+    offline: "Sin conexión",
+    priced: "Subtotal",
+    unpriced: "Cambio pendiente",
+    review: "Revisar",
+    reviewOnline: "Recupera la conexión para revisar el cambio antes de guardar.",
+    details: "Descripción, categoría, fecha y ticket",
+    invalid: "Usa un importe de 0,01 a mil millones con un máximo de dos decimales.",
+    badShare: "Escribe una cifra por persona, con hasta dos decimales. Usa 0 para excluirla.",
+    zero: "Las personas con valor cero quedan fuera del reparto.",
+    cent: "Los céntimos que sobran se asignan por orden de selección.",
+    retry: "Reintentar",
+    saved: "Cambio guardado",
+    approx: "Cambio orientativo",
+    pending: "Pendiente",
+    awaiting: "Los importes en otras divisas se incluirán en el saldo al sincronizar.",
+    notQueued: "No se ha podido confirmar ni guardar en este dispositivo. Mantén abierto el formulario y vuelve a intentarlo.",
+    suggested: "Sugerencia",
+    half: "Mitad",
+    full: "Todo",
+    remaining: "Queda de la sugerencia",
+    over: "Por encima de la sugerencia",
+    after: "Saldos del grupo tras el pago",
+    confirm: "He revisado los saldos y confirmo que se pagó esta cantidad.",
+    payments: "Pagos netos",
+    formula: "Saldo = gastos adelantados − tu parte + pagos enviados − pagos recibidos.",
+  },
+
   offline: {
     queued: "Guardado aquí. Se enviará al recuperar la conexión.",
-    pendingOne: "1 gasto sin enviar",
+    pendingOne: "1 apunte sin enviar",
     pendingMany: "{count} apuntes sin enviar",
     pendingHint: "Se enviarán solos cuando vuelva la cobertura.",
     pendingStuck: "Llevan varios intentos sin poder guardarse. Prueba a enviarlos a mano.",
     sendNow: "Enviar ahora",
     stale: "Estás viendo los últimos datos guardados en este dispositivo.",
-    offline:
-      "Estás sin conexión. Estas cifras son de la última vez que hubo cobertura, y todavía no se pueden guardar gastos nuevos.",
+    offline: "Sin conexión. Los gastos y pagos nuevos se enviarán al recuperar la conexión.",
     // Se dice en voz alta a propósito: es dinero que alguien apuntó y que no va a llegar.
     dropped:
       "{count} apunte(s) que tenías pendientes no se pudieron guardar y se han descartado.",
@@ -701,7 +730,7 @@ export const en: Messages = {
 
   errors: {
     split_empty: "An expense has to be split between at least one person",
-    amount_not_a_number: "That amount is not a number. Use a dot for decimals: 12.50",
+    amount_not_a_number: "Enter an amount such as 12.50 or 12,50.",
     bad_json: "The request did not arrive well formed",
     missing_field: "A required field is missing",
     invalid_member: "That is not a member of this group",
@@ -739,6 +768,8 @@ export const en: Messages = {
     budget_range: "The budget has to be a positive number, up to a billion",
     invalid_date: "That date will not do",
     settle_self: "You cannot settle up with yourself",
+    entry_changed: "The amount or group details changed. Review them before saving.",
+    conversion_too_small: "The converted amount rounds to zero in the group currency.",
     rate_unavailable: "No {from} to {to} rate for that day",
     trip_limit: "This account has hit its limit of groups",
     name_required: "A name is needed",
@@ -942,7 +973,7 @@ export const en: Messages = {
 
   settle: {
     title: "Record a payment",
-    subtitle: "Money that changed hands outside the app, in {currency}.",
+    subtitle: "Record money already paid. Balances are in {currency}.",
     from: "From",
     to: "To",
     whoPaid: "Who paid",
@@ -1021,16 +1052,43 @@ export const en: Messages = {
     deleteHint: "This cannot be undone. Balances update immediately.",
   },
 
+  ledger: {
+    offline: "Offline",
+    priced: "Subtotal",
+    unpriced: "Conversion pending",
+    review: "Review",
+    reviewOnline: "Reconnect to review the exchange rate before saving.",
+    details: "Description, category, date and receipt",
+    invalid: "Use 0.01 to 1 billion, with up to two decimal places.",
+    badShare: "Enter a share per person with up to two decimal places. Use 0 to exclude someone.",
+    zero: "Anyone with a zero share is left out of the split.",
+    cent: "Extra cents go to the first people selected.",
+    retry: "Try again",
+    saved: "Saved rate",
+    approx: "Estimated rate",
+    pending: "Pending",
+    awaiting: "Amounts in other currencies will count towards the balance after syncing.",
+    notQueued: "Couldn’t confirm or save on this device. Keep the form open and retry.",
+    suggested: "Suggested",
+    half: "Half",
+    full: "Full",
+    remaining: "Left to settle",
+    over: "Over the suggestion",
+    after: "Group balances after payment",
+    confirm: "I checked the balances and confirm this amount was paid.",
+    payments: "Net payments",
+    formula: "Balance = expenses paid − share + payments sent − payments received.",
+  },
+
   offline: {
     queued: "Saved here. It will be sent when you are back online.",
-    pendingOne: "1 expense not sent",
+    pendingOne: "1 entry waiting to sync",
     pendingMany: "{count} entries not sent",
     pendingHint: "They will go out on their own once you have signal.",
     pendingStuck: "Several attempts and still not saved. Try sending them by hand.",
     sendNow: "Send now",
     stale: "Showing the last data saved on this device.",
-    offline:
-      "You are offline. These figures are from the last time you had signal, and new expenses cannot be saved yet.",
+    offline: "You’re offline. New expenses and payments will be sent when you reconnect.",
     dropped: "{count} entry(s) you had pending could not be saved and were discarded.",
   },
 

@@ -3,19 +3,18 @@
 // Everything works in whole cents. Ten euros between three people is the case
 // that shows why: a third of ten is 3.333…, and rounding each share on its own
 // gives 3.33 apiece, a cent short. So a split hands out every cent it was given:
-// the remainder goes one cent at a time, largest fraction first, ties broken by
-// the order the members were given.
+// the remainder goes one cent at a time, largest fraction first.
 //
-// The arithmetic is float64 on purpose, step for step what the TypeScript does
-// with JavaScript numbers, so both servers (and the browser, which runs the TS
-// copy for writes still queued offline) reach the same cent. Products are
-// wrapped in float64() wherever an addition follows, so the compiler cannot
-// fuse them into an FMA on arm64 and round differently.
+// Only whole cents enter the ledger. Unequal weights use the decimal text
+// shared by JSON, SQLite and the browser. When two exact remainders tie,
+// preserve the previous release’s priority, then the saved selection order.
 package balances
 
 import (
 	"math"
+	"math/big"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -89,50 +88,87 @@ type weight struct {
 
 // divideCents splits a whole number of cents by weight, losing none of them.
 func divideCents(totalCents float64, weights []weight) map[string]float64 {
-	result := map[string]float64{}
-	totalWeight := 0.0
-	for _, w := range weights {
-		totalWeight += w.w
-	}
-	// NaN is refused too: JavaScript would loop forever on it below, and a NaN
-	// weight cannot be stored anyway (validation wants positive finite numbers).
-	if !(totalWeight > 0) || len(weights) == 0 {
+	result := make(map[string]float64, len(weights))
+	if len(weights) == 0 || math.IsInf(totalCents, 0) || math.IsNaN(totalCents) {
 		return result
 	}
-
-	type remainder struct {
+	equal := true
+	for _, w := range weights {
+		if w.w <= 0 || math.IsInf(w.w, 0) || math.IsNaN(w.w) {
+			return result
+		}
+		if w.w != weights[0].w {
+			equal = false
+		}
+	}
+	// Most rows split equally. Keep this path allocation-free apart from the result.
+	if equal {
+		n := float64(len(weights))
+		whole := math.Floor(totalCents / n)
+		for _, w := range weights {
+			result[w.id] = whole
+		}
+		for i, w := range weights {
+			if float64(i) >= totalCents-whole*n {
+				break
+			}
+			result[w.id]++
+		}
+		return result
+	}
+	// Scale all decimal weights to one common denominator. DivMod gives the
+	// exact remainders to compare, even for unusually large or small ratios.
+	decimals := make([]string, len(weights))
+	scale := 0
+	for i, w := range weights {
+		dec := strconv.FormatFloat(w.w, 'f', -1, 64)
+		if _, tail, ok := strings.Cut(dec, "."); ok {
+			scale = max(scale, len(tail))
+		}
+		decimals[i] = dec
+	}
+	units := make([]big.Int, len(weights))
+	sum := new(big.Int)
+	for i, dec := range decimals {
+		whole, fraction, _ := strings.Cut(dec, ".")
+		units[i].SetString(whole+fraction+strings.Repeat("0", scale-len(fraction)), 10)
+		sum.Add(sum, &units[i])
+	}
+	// The database stores weights, not the cents that were paid off. For
+	// mathematically tied shares only, rank by 0.9.6's original fractions.
+	// Otherwise a fully settled €15 at 33.3/66.7 reopens on upgrade. This
+	// secondary key can never promote a smaller exact remainder.
+	legacySum := 0.0
+	for _, w := range weights {
+		legacySum += w.w
+	}
+	type rem struct {
 		id       string
-		fraction float64
-		index    int
+		value    *big.Int
+		priority float64
 	}
-	remainders := make([]remainder, 0, len(weights))
-	handedOut := 0.0
-	for index, w := range weights {
-		exact := float64(totalCents*w.w) / totalWeight
-		whole := math.Floor(exact)
-		result[w.id] = whole
-		handedOut += whole
-		remainders = append(remainders, remainder{w.id, exact - whole, index})
-	}
-
-	// b.fraction - a.fraction || a.index - b.index
-	sort.SliceStable(remainders, func(i, j int) bool {
-		a, b := remainders[i], remainders[j]
-		d := b.fraction - a.fraction
-		if d != 0 && !math.IsNaN(d) {
-			return d < 0
+	order := make([]rem, len(weights))
+	total, _ := new(big.Float).SetFloat64(totalCents).Int(nil)
+	left := new(big.Int).Set(total)
+	for i, w := range weights {
+		numerator := new(big.Int).Mul(total, &units[i])
+		q, r := new(big.Int).DivMod(numerator, sum, new(big.Int))
+		result[w.id], _ = q.Float64()
+		left.Sub(left, q)
+		old := float64(totalCents*w.w) / legacySum
+		if math.IsInf(old, 0) || math.IsNaN(old) {
+			old = 0
 		}
-		return a.index < b.index
+		order[i] = rem{w.id, r, old - math.Floor(old)}
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		if cmp := order[i].value.Cmp(order[j].value); cmp != 0 {
+			return cmp > 0
+		}
+		return order[i].priority > order[j].priority
 	})
-
-	left := totalCents - handedOut
-	for i := 0; left != 0; i = (i + 1) % len(remainders) {
-		step := -1.0
-		if left > 0 {
-			step = 1
-		}
-		result[remainders[i].id] += step
-		left -= step
+	for _, part := range order[:left.Int64()] {
+		result[part.id]++
 	}
 	return result
 }
@@ -164,7 +200,24 @@ func splitWeights(e Expense) []weight {
 // CalculateBalances is calculateBalances(): one entry per member, in member
 // order.
 func CalculateBalances(t Trip) []Balance {
-	type acc struct{ paid, share float64 }
+	return ledger(t, false)
+}
+
+// Statement reports original expense totals and the balance after repayments.
+// A repayment must never reduce the price of a participant’s share of a bill.
+func Statement(t Trip) []Balance { return ledger(t, true) }
+
+// Total uses the exact same cents as the participant ledger.
+func Total(t Trip) float64 {
+	var cents float64
+	for _, e := range t.Expenses {
+		cents += ToCents(e.AmountBase)
+	}
+	return toAmount(cents)
+}
+
+func ledger(t Trip, gross bool) []Balance {
+	type acc struct{ paid, share, sent, received float64 }
 	balances := map[string]*acc{}
 	for _, id := range t.Members {
 		balances[id] = &acc{}
@@ -187,27 +240,32 @@ func CalculateBalances(t Trip) []Balance {
 	for _, p := range t.Payments {
 		cents := ToCents(p.AmountBase)
 		if b := balances[p.From]; b != nil {
-			b.share -= cents
+			b.sent += cents
 		}
 		if b := balances[p.To]; b != nil {
-			b.paid -= cents
+			b.received += cents
 		}
 	}
 
 	out := make([]Balance, 0, len(t.Members))
 	for _, id := range t.Members {
 		b := balances[id]
+		paid, share := b.paid, b.share
+		if !gross {
+			paid -= b.received
+			share -= b.sent
+		}
 		out = append(out, Balance{
 			MemberID:   id,
-			TotalPaid:  toAmount(b.paid),
-			TotalShare: toAmount(b.share),
-			Balance:    toAmount(b.paid - b.share),
+			TotalPaid:  toAmount(paid),
+			TotalShare: toAmount(share),
+			Balance:    toAmount(b.paid - b.share + b.sent - b.received),
 		})
 	}
 	return out
 }
 
-// CalculateSettlements is calculateSettlements(): the shortest list of
+// CalculateSettlements is calculateSettlements(): a deterministic list of
 // transfers that settles everyone up, biggest debts and credits first.
 func CalculateSettlements(t Trip) []Settlement {
 	type party struct {

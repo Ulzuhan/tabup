@@ -72,12 +72,17 @@ func (s *Server) exportTrip(w http.ResponseWriter, r *http.Request) {
 		return memberID
 	}
 	maths := trip.Maths()
-	list := balances.CalculateBalances(maths)
-	settlements := balances.CalculateSettlements(maths)
-	total := 0.0
-	for _, e := range trip.Expenses {
-		total += e.AmountBase
+	// Existing integrations use the 0.9 CSV layout, where repayments net
+	// against the paid/share columns. The interactive export separates them.
+	statement := r.URL.Query().Get("view") == "statement"
+	var list []balances.Balance
+	if statement {
+		list = balances.Statement(maths)
+	} else {
+		list = balances.CalculateBalances(maths)
 	}
+	settlements := balances.CalculateSettlements(maths)
+	total := balances.Total(maths)
 
 	var lines []string
 	row := func(cells ...string) { lines = append(lines, strings.Join(cells, ",")) }
@@ -118,7 +123,7 @@ func (s *Server) exportTrip(w http.ResponseWriter, r *http.Request) {
 			tripCSVCell(e.Currency), num(e.AmountBase), tripCSVCell(memberName(e.PaidBy)), tripCSVCell(note)}
 		for _, m := range trip.Members {
 			// Blank for someone left out: "not involved", not "owes nothing".
-			if share := shares[m.ID]; share != 0 {
+			if share, included := shares[m.ID]; share != 0 || (statement && included) {
 				cells = append(cells, num(share))
 			} else {
 				cells = append(cells, "")
@@ -144,9 +149,21 @@ func (s *Server) exportTrip(w http.ResponseWriter, r *http.Request) {
 	}
 
 	section("Balances")
-	row(tripCSVCell("Person"), tripCSVCell("Paid"), tripCSVCell("Owes"), tripCSVCell("Balance"))
-	for _, b := range list {
-		row(tripCSVCell(memberName(b.MemberID)), num(b.TotalPaid), num(b.TotalShare), num(b.Balance))
+	if statement {
+		sent, received := map[string]float64{}, map[string]float64{}
+		for _, p := range trip.Payments {
+			sent[p.From] += balances.ToCents(p.AmountBase)
+			received[p.To] += balances.ToCents(p.AmountBase)
+		}
+		row(tripCSVCell("Person"), tripCSVCell("Paid"), tripCSVCell("Share"), tripCSVCell("Sent"), tripCSVCell("Received"), tripCSVCell("Balance"))
+		for _, b := range list {
+			row(tripCSVCell(memberName(b.MemberID)), num(b.TotalPaid), num(b.TotalShare), num(sent[b.MemberID]/100), num(received[b.MemberID]/100), num(b.Balance))
+		}
+	} else {
+		row(tripCSVCell("Person"), tripCSVCell("Paid"), tripCSVCell("Owes"), tripCSVCell("Balance"))
+		for _, b := range list {
+			row(tripCSVCell(memberName(b.MemberID)), num(b.TotalPaid), num(b.TotalShare), num(b.Balance))
+		}
 	}
 
 	if len(settlements) > 0 {

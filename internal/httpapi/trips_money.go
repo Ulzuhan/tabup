@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
 	"unicode/utf8"
 
@@ -16,13 +17,8 @@ import (
 	"github.com/Ulzuhan/tabup/internal/store"
 )
 
-// tripConvert is convertTo() through the Rates dependency. A currency that is not
-// a string cannot be in any table, which is what convertTo threw for it.
-//
-// A conversion between two currencies may wait on the network; Node let other
-// requests run meanwhile (the only await in a write that is not a resolved
-// promise), so the trip lock is let go for it, as the TypeScript's snapshot
-// of the trip went stale the same way.
+// Foreign quotes may call the provider. Release the lock while waiting.
+// The caller checks access, participants and the receipt again on return.
 func (s *Server) tripConvert(ctx context.Context, amount float64, from any, to string, on int64) (Conversion, bool) {
 	code, ok := from.(string)
 	if !ok {
@@ -137,6 +133,10 @@ func tripSplitIDs(w http.ResponseWriter, trip *store.Trip, splitAmong any, fallb
 	}
 	member := map[string]bool{}
 	for _, id := range ids {
+		if member[id] {
+			fail(w, apierr.InvalidMember, http.StatusBadRequest, Field{"member", id})
+			return nil, false, nil
+		}
 		member[id] = true
 	}
 	for _, e := range entries {
@@ -197,6 +197,10 @@ func (s *Server) loadTripForWrite(w http.ResponseWriter, r *http.Request, id str
 	if !ok {
 		return nil, nil, false
 	}
+	if owner := r.Header.Get("X-TabUp-Account"); owner != "" && owner != authz.User.ID {
+		fail(w, apierr.SigninRequired, http.StatusUnauthorized)
+		return nil, nil, false
+	}
 	trip, err := store.GetTrip(r.Context(), s.db, id)
 	if err != nil {
 		s.internalError(w, r, err)
@@ -228,12 +232,15 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 			fail(w, apierr.BadJSON, http.StatusBadRequest)
 			return nil
 		}
+		if s.replayEntry(w, r, trip, user.ID, body, false) {
+			return nil
+		}
 		description, amount, paidBy := body.Raw("description"), body.Raw("amount"), body.Raw("paidBy")
 		if !tripTruthy(description) || !tripTruthy(amount) || !tripTruthy(paidBy) {
 			fail(w, apierr.MissingField, http.StatusBadRequest)
 			return nil
 		}
-		parsedAmount, ok := tripParseAmount(amount)
+		parsedAmount, ok := parseEntryAmount(amount)
 		if !ok {
 			fail(w, apierr.AmountRange, http.StatusBadRequest)
 			return nil
@@ -263,18 +270,28 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 		if parsedDate != nil {
 			spentOn = *parsedDate
 		}
-		currency := body.Raw("currency")
-		if !tripTruthy(currency) {
-			currency = trip.Currency
+		currency, ok := entryCurrency(w, body, trip.Currency)
+		if !ok {
+			return nil
 		}
 		// Into the trip's currency as of the day it was spent; refused rather
 		// than guessed when there is no rate.
 		conv, ok := s.tripConvert(ctx, parsedAmount, currency, trip.Currency, spentOn)
+		if currency != trip.Currency {
+			current, _, allowed := s.recheckEntry(w, r, trip, user.ID, append([]string{payer}, ids...)...)
+			if !allowed || s.replayEntry(w, r, current, user.ID, body, false) {
+				return nil
+			}
+			trip = current
+		}
 		if !ok {
 			fail(w, apierr.RateUnavailable, http.StatusBadGateway, Field{"from", currency}, Field{"to", trip.Currency})
 			return nil
 		}
-		expCurrency := currency.(string)
+		if !usableConversion(w, body, conv) {
+			return nil
+		}
+		expCurrency := currency
 
 		in := store.ExpenseInput{
 			Description:   jsstr.Trim(tripString(description)),
@@ -293,7 +310,11 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 			in.Category = body.Raw("category").(string)
 		}
 		if expCurrency != trip.Currency && conv.Amount > 0 {
-			in.ExchangeRate = tripPtr(parsedAmount / conv.Amount)
+			rate := conv.Rate
+			if rate <= 0 {
+				rate = parsedAmount / conv.Amount
+			}
+			in.ExchangeRate = tripPtr(rate)
 		}
 		if note, ok := body.String("note"); ok && jsstr.Trim(note) != "" {
 			in.Note = tripPtr(jsstr.Slice(jsstr.Trim(note), 500))
@@ -304,7 +325,7 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 		}
 		// From queued offline writes, so a retry cannot duplicate it.
 		if clientID, ok := body.String("clientId"); ok {
-			in.ClientID = tripPtr(jsstr.Slice(clientID, 64))
+			in.ClientID = tripPtr(clientID)
 		}
 
 		expense, err := store.AddExpense(ctx, s.db, id, in)
@@ -394,13 +415,17 @@ func (s *Server) updateExpense(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		newCurrency := body.Raw("currency")
-		if !tripTruthy(newCurrency) {
-			newCurrency = existing.Currency
+		newCurrency, ok := entryCurrency(w, body, existing.Currency)
+		if !ok {
+			return nil
 		}
 		newAmount := existing.Amount
 		if body.Has("amount") {
-			parsed, ok := tripParseAmount(body.Raw("amount"))
+			parsed, ok := parseEntryAmount(body.Raw("amount"))
+			if body.Raw("amount") == existing.Amount {
+				// Preserve the recorded price on legacy rows with extra decimals.
+				parsed, ok = existing.Amount, true
+			}
 			if !ok {
 				fail(w, apierr.AmountRange, http.StatusBadRequest)
 				return nil
@@ -418,15 +443,45 @@ func (s *Server) updateExpense(w http.ResponseWriter, r *http.Request) {
 			newDate != existing.Date
 		newAmountBase := existing.AmountBase
 		rateUsed := existing.RateAvailable
+		exchange := existing.ExchangeRate
 		if moneyMoved {
 			conv, ok := s.tripConvert(ctx, newAmount, newCurrency, trip.Currency, newDate)
 			if !ok {
 				fail(w, apierr.RateUnavailable, http.StatusBadGateway, Field{"from", newCurrency}, Field{"to", trip.Currency})
 				return nil
 			}
+			if newCurrency != trip.Currency {
+				current, currentCaller, allowed := s.recheckEntry(w, r, trip, user.ID, append([]string{payer}, ids...)...)
+				if !allowed {
+					return nil
+				}
+				unchanged := false
+				for _, e := range current.Expenses {
+					if e.ID == existing.ID && reflect.DeepEqual(e, *existing) {
+						unchanged = true
+						break
+					}
+				}
+				if !unchanged {
+					fail(w, apierr.EntryChanged, http.StatusConflict)
+					return nil
+				}
+				check, err := store.AuthorRule(ctx, s.db, "expense", expenseID, id, currentCaller)
+				if err != nil || tripRefuseRow(w, check, "Expense") {
+					return err
+				}
+			}
+			if !usableConversion(w, body, conv) {
+				return nil
+			}
 			newAmountBase, rateUsed = conv.Amount, conv.RateUsed
+			rate := conv.Rate
+			if rate <= 0 {
+				rate = newAmount / conv.Amount
+			}
+			exchange = tripPtr(rate)
 		}
-		currency := newCurrency.(string)
+		currency := newCurrency
 
 		// description?.trim() || existing.description
 		description := existing.Description
@@ -465,9 +520,22 @@ func (s *Server) updateExpense(w http.ResponseWriter, r *http.Request) {
 			Category:      category,
 			Date:          newDate,
 			RateAvailable: rateUsed,
+			Note:          existing.Note,
+			Receipt:       existing.Receipt,
+		}
+		if note, ok := body.String("note"); ok {
+			in.Note = nil
+			if trimmed := jsstr.Trim(note); trimmed != "" {
+				in.Note = tripPtr(jsstr.Slice(trimmed, 500))
+			}
+		}
+		if body.Has("receipt") && body.IsNull("receipt") {
+			in.Receipt = nil
+		} else if name, ok := body.String("receipt"); ok && tripReceiptRE.MatchString(name) {
+			in.Receipt = tripPtr(name)
 		}
 		if currency != trip.Currency && newAmountBase > 0 {
-			in.ExchangeRate = tripPtr(newAmount / newAmountBase)
+			in.ExchangeRate = exchange
 		}
 
 		updated, err := store.UpdateExpense(ctx, s.db, id, expenseID, in)
@@ -570,6 +638,9 @@ func (s *Server) addPayment(w http.ResponseWriter, r *http.Request) {
 			fail(w, apierr.BadJSON, http.StatusBadRequest)
 			return nil
 		}
+		if s.replayEntry(w, r, trip, user.ID, body, true) {
+			return nil
+		}
 		from, to, amount := body.Raw("from"), body.Raw("to"), body.Raw("amount")
 		if !tripTruthy(from) || !tripTruthy(to) || !tripTruthy(amount) {
 			writeJSON(w, http.StatusBadRequest, orderedObject{{"error", "Missing required fields: from, to, amount"}})
@@ -599,33 +670,41 @@ func (s *Server) addPayment(w http.ResponseWriter, r *http.Request) {
 			}
 			parsedDate = t
 		}
-		parsedAmount, ok := tripParseAmount(amount)
+		parsedAmount, ok := parseEntryAmount(amount)
 		if !ok {
 			fail(w, apierr.AmountRange, http.StatusBadRequest)
 			return nil
 		}
 
 		// A settle-up can be handed over in any currency.
-		payCurrency := trip.Currency
-		if c, ok := body.String("currency"); ok && model.IsCurrency(c) {
-			payCurrency = c
+		payCurrency, ok := entryCurrency(w, body, trip.Currency)
+		if !ok {
+			return nil
 		}
-		rounded := RoundCents(parsedAmount)
-		conv, ok := s.tripConvert(ctx, rounded, payCurrency, trip.Currency, parsedDate)
+		conv, ok := s.tripConvert(ctx, parsedAmount, payCurrency, trip.Currency, parsedDate)
+		if payCurrency != trip.Currency {
+			current, _, allowed := s.recheckEntry(w, r, trip, user.ID, fromID, toID)
+			if !allowed || s.replayEntry(w, r, current, user.ID, body, true) {
+				return nil
+			}
+			trip = current
+		}
 		if !ok {
 			fail(w, apierr.RateUnavailable, http.StatusBadGateway, Field{"from", payCurrency}, Field{"to", trip.Currency})
 			return nil
 		}
-
+		if !usableConversion(w, body, conv) {
+			return nil
+		}
 		in := store.PaymentInput{
-			From: fromID, To: toID, Amount: rounded, Currency: payCurrency, AmountBase: conv.Amount,
+			From: fromID, To: toID, Amount: parsedAmount, Currency: payCurrency, AmountBase: conv.Amount,
 			RateAvailable: conv.RateUsed, Date: parsedDate, CreatedBy: user.ID,
 		}
 		if note, ok := body.String("note"); ok && jsstr.Trim(note) != "" {
 			in.Note = tripPtr(jsstr.Slice(jsstr.Trim(note), 200))
 		}
 		if clientID, ok := body.String("clientId"); ok {
-			in.ClientID = tripPtr(jsstr.Slice(clientID, 64))
+			in.ClientID = tripPtr(clientID)
 		}
 		payment, err := store.AddPayment(ctx, s.db, id, in)
 		if err != nil {

@@ -1,7 +1,8 @@
 "use client";
 
 import { CloudOff } from "lucide-react";
-import { expenseTotals } from "@/lib/balances";
+import { useOnline } from "@/components/offline";
+import { expenseTotals, paymentDelta } from "@/lib/balances";
 import type { Balance, Member, Expense } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { CategoryIcon, categoryTint, useCategoryName } from "@/components/category-icon";
@@ -30,14 +31,21 @@ import { Card, CardContent } from "@/components/ui/card";
  */
 export function PendingBanner({
   count,
+  awaitingRate,
+  reviewMessage,
+  onReview,
   stuck,
   onFlush,
 }: {
   count: number;
+  awaitingRate: boolean;
+  reviewMessage?: string;
+  onReview: () => void;
   stuck: number;
   onFlush: () => void;
 }) {
   const t = useT();
+  const online = useOnline();
   if (count === 0) return null;
 
   return (
@@ -48,20 +56,22 @@ export function PendingBanner({
       <CloudOff className="size-4 shrink-0" />
       <div className="min-w-0 flex-1">
         <p className="font-medium">
+          {!online && <>{t("ledger.offline")} · </>}
           {count === 1 ? t("offline.pendingOne") : t("offline.pendingMany", { count })}
         </p>
         <p className="text-xs opacity-80">
-          {stuck > 0 ? t("offline.pendingStuck") : t("offline.pendingHint")}
+          {reviewMessage || (awaitingRate ? t("ledger.awaiting") :
+            stuck > 0 ? t("offline.pendingStuck") : t("offline.pendingHint"))}
         </p>
       </div>
-      <Button
+      {online && <Button
         size="sm"
         variant="ghost"
         className="shrink-0 text-warning hover:text-warning"
-        onClick={onFlush}
+        onClick={reviewMessage ? onReview : onFlush}
       >
-        {t("offline.sendNow")}
-      </Button>
+        {reviewMessage ? t("ledger.review") : t("offline.sendNow")}
+      </Button>}
     </div>
   );
 }
@@ -81,12 +91,14 @@ export function TripTotal({
   total,
   currency,
   expenseCount,
+  awaitingRate,
   memberCount,
   yourBalance,
 }: {
   total: number;
   currency: string;
   expenseCount: number;
+  awaitingRate?: boolean;
   memberCount: number;
   /** Null while the reader has not said which participant they are. */
   yourBalance: number | null;
@@ -108,7 +120,7 @@ export function TripTotal({
               ? t("trip.youAreOwed")
               : t("trip.youOwe")
             : settled
-              ? t("trip.youAreSettled")
+              ? awaitingRate ? t("ledger.unpriced") : t("trip.youAreSettled")
               : t("trip.totalSpent")}
         </p>
         <p
@@ -117,13 +129,13 @@ export function TripTotal({
             personal && (yourBalance > 0 ? "text-success" : "text-destructive")
           )}
         >
-          <Money amount={personal ? Math.abs(yourBalance) : settled ? 0 : total} currency={currency} />
+          {awaitingRate && settled ? "—" : <Money amount={personal ? Math.abs(yourBalance) : settled ? 0 : total} currency={currency} />}
         </p>
         {expenseCount > 0 && (
           <p className="tabular mt-1 text-sm text-muted-foreground">
-            {yourBalance !== null && (
+            {yourBalance !== null && (!awaitingRate || total > 0) && (
               <>
-                {t("trip.totalSpent")} <Money amount={total} currency={currency} /> ·{" "}
+                {awaitingRate ? t("ledger.priced") : t("trip.totalSpent")} <Money amount={total} currency={currency} /> ·{" "}
               </>
             )}
             {t("trip.expenseCount", {
@@ -146,11 +158,17 @@ export function BalancesCard({ balances, expenses, members, currency }: {
   const t = useT();
   if (!balances.length) return null;
   const original = expenseTotals({ members, expenses });
-  return <section className="tu-breakdown-table">
+  const adjustments = new Map(balances.map(b => [b.memberId,
+    paymentDelta(b.balance, original.get(b.memberId)),
+  ]));
+  const showPayments = [...adjustments.values()].some(value => value !== 0);
+  return <section className="tu-breakdown-table" data-payments={showPayments}>
     <h2>{t("demo.view")}</h2>
     <div className="tu-cols" aria-hidden>
       <span>{t("demo.person")}</span><span>{t("demo.paid")}</span>
-      <span>{t("demo.share")}</span><span>{t("trip.balance")}</span>
+      <span>{t("demo.share")}</span>
+      {showPayments && <span>{t("ledger.payments")}</span>}
+      <span>{t("trip.balance")}</span>
     </div>
     {balances.map(({ memberId: id, balance }) => {
       const member = members.find(m => m.id === id);
@@ -158,9 +176,12 @@ export function BalancesCard({ balances, expenses, members, currency }: {
         <div><MemberAvatar emoji={member?.emoji} name={member?.name} size="sm"/>{member?.name}</div>
         <div><small>{t("demo.paid")}</small><Money currency={currency} amount={original.get(id)?.totalPaid ?? 0}/></div>
         <div><small>{t("demo.share")}</small><Money currency={currency} amount={original.get(id)?.totalShare ?? 0}/></div>
+        {showPayments && <div><small>{t("ledger.payments")}</small>
+          <Money signed currency={currency} amount={adjustments.get(id) ?? 0}/></div>}
         <div><small>{t("trip.balance")}</small><Money signed currency={currency} amount={balance}/></div>
       </div>;
     })}
+    {showPayments && <p className="tb-ledger-balance-help">{t("ledger.formula")}</p>}
   </section>;
 }
 

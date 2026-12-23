@@ -97,7 +97,7 @@ export function TripHeader({
             <Settings className="size-4" />
             {t("trip.settings")}
           </DropdownMenuItem>
-          <DropdownMenuItem render={<a href={`/api/trips/${tripId}/export`} download />}>
+          <DropdownMenuItem render={<a href={`/api/trips/${tripId}/export?view=statement`} download />}>
             <Download className="size-4" />
             {t("trip.exportCsv")}
           </DropdownMenuItem>

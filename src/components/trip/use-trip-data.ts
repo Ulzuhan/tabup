@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toAmount, toCents } from "@/lib/balances";
 import { usePendingWrites, mergePending } from "@/lib/use-pending";
 import { useT } from "@/i18n/provider";
 import { filterExpenses, type ExpenseFilters } from "./expense-filter";
@@ -28,21 +29,26 @@ export function useTripData(id: string, filters: ExpenseFilters) {
   /** The last loaded members, so the payment draft can be seeded once they arrive. */
   const [seeded, setSeeded] = useState<{ from: string; to: string } | null>(null);
 
+  const request = useRef(0);
   const loadTrip = useCallback(async () => {
+    const current = ++request.current;
     try {
       const res = await fetch(`/api/trips/${id}`);
+      if (current !== request.current) return;
       if (!res.ok) {
         setError(t("trip.notFound"));
         return;
       }
       const data: TripData = await res.json();
+      if (current !== request.current) return;
+      setError(null);
       setTrip(data);
       // The service worker sets this when it served a cached copy because the network
       // was unreachable, so the page can say the figures are not current.
       setStale(res.headers.get("X-TabUp-Offline") === "1");
       setSeeded({ from: data.members[0]?.id ?? "", to: data.members[1]?.id ?? "" });
     } catch {
-      setError(t("trip.notFound"));
+      if (current === request.current) setError(t("trip.notFound"));
     }
   }, [id, t]);
 
@@ -71,12 +77,13 @@ export function useTripData(id: string, filters: ExpenseFilters) {
   const categoryBreakdown = useMemo(() => {
     if (!view) return [];
     const totals: Record<string, number> = {};
-    for (const e of view.expenses) totals[e.category] = (totals[e.category] || 0) + e.amountBase;
-    return Object.entries(totals).sort((a, b) => b[1] - a[1]);
+    for (const e of view.pricedExpenses) totals[e.category] = (totals[e.category] || 0) + toCents(e.amountBase);
+    return Object.entries(totals).sort((a, b) => b[1] - a[1])
+      .map(([k, v]): [string, number] => [k, toAmount(v)]);
   }, [view]);
 
   const breakdownTotal = useMemo(
-    () => categoryBreakdown.reduce((sum, [, v]) => sum + v, 0),
+    () => toAmount(categoryBreakdown.reduce((sum, [, v]) => sum + toCents(v), 0)),
     [categoryBreakdown]
   );
 

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/Ulzuhan/tabup/internal/apierr"
 	"github.com/Ulzuhan/tabup/internal/auth"
@@ -41,7 +42,14 @@ func (s *Server) rates(w http.ResponseWriter, r *http.Request) {
 		fail(w, apierr.RateUnavailable, http.StatusServiceUnavailable)
 		return
 	}
-	table := s.integrations.rates.Latest(r.Context())
+	day := r.URL.Query().Get("day")
+	if day != "" {
+		if _, err := time.Parse("2006-01-02", day); err != nil {
+			fail(w, apierr.InvalidDate, http.StatusBadRequest)
+			return
+		}
+	}
+	table := s.integrations.rates.TableFor(r.Context(), day)
 	if table == nil {
 		fail(w, apierr.RateUnavailable, http.StatusServiceUnavailable)
 		return

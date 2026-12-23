@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { TrendingUp } from "lucide-react";
 import type { Expense } from "@/lib/types";
 import { useT, useIntlLocale } from "@/i18n/provider";
+import { expenseTotal, toCents, toAmount } from "@/lib/balances";
 import { useAmountFormatter } from "@/components/money";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -40,11 +41,12 @@ export function SpendingPace({
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
         d.getDate()
       ).padStart(2, "0")}`;
-      byDay.set(key, (byDay.get(key) ?? 0) + e.amountBase);
+      byDay.set(key, (byDay.get(key) ?? 0) + toCents(e.amountBase));
     }
 
-    const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
-    const total = expenses.reduce((sum, e) => sum + e.amountBase, 0);
+    const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b))
+      .map(([day, cents]): [string, number] => [day, toAmount(cents)]);
+    const total = expenseTotal(expenses);
 
     /**
      * Elapsed days, not days with expenses.
