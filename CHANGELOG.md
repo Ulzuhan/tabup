@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 — 0.9.6 · Shared navigation
+
+- Update the shared navigation to 0.2.2. Keep the existing app switcher links when there are no theme-specific alternatives.
+
 ## 2026-12-22 — 0.9.5 · Recurring charges and receipt backups
 
 - Start forecasts at the first scheduled charge on or after the start of
