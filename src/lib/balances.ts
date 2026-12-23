@@ -1,62 +1,75 @@
 import type { Trip, Expense, Balance, Settlement } from "./types";
 
-/**
- * Balance and settlement maths.
- *
- * Free of any server import so the browser can run it too. An expense written while
- * offline sits in a local queue, and the only honest way to show its effect on who owes
- * whom is to recompute in the client with exactly the code the server uses — two
- * implementations would drift, and the first symptom would be the app and the server
- * disagreeing about money.
- *
- * Everything below works in whole cents. Ten euros between three people is the case
- * that shows why: a third of ten is 3.333…, and rounding each share on its own gave
- * 3.33 apiece, which is 9.99 — a cent short. The balances then did not sum to zero, the
- * settlements paid 6.66 of a 6.67 debt, and the missing cent vanished from view under a
- * tolerance rather than being owed to anybody. So a split now hands out every cent it
- * was given: the remainder goes one cent at a time, in a fixed order, to the people the
- * split names.
- */
+// The same cent arithmetic is used in Go, the split preview and the
+// browser queue. Historical rows already contain their converted amount.
+/** Cents in, cents out. Already priced and rounded by the authoring path. */
+export const toCents = (amount: number) => Math.round(amount * 100);
+export const toAmount = (cents: number) => cents / 100;
 
-/** Cents in, cents out. Halves go up, which is what a person doing this by hand does. */
-const toCents = (amount: number) => Math.round(amount * 100);
-const toAmount = (cents: number) => cents / 100;
+// Integer weights with a common decimal scale. Number.toString and
+// strconv.FormatFloat(..., -1, ...) describe the same stored decimal.
+function decimal(value: number): [bigint, number] {
+  const [mantissa, exponent] = String(value).split("e");
+  const [whole, fraction = ""] = mantissa.split(".");
+  return [BigInt(whole + fraction), fraction.length - Number(exponent || 0)];
+}
+const pow10 = (n: number) => 10n ** BigInt(n);
 
-/**
- * Splits a whole number of cents by weight, losing none of them.
- *
- * The remainder is handed out largest-fraction-first — the standard way of apportioning
- * an indivisible unit — and ties break on the order the members were given, so the same
- * expense always splits the same way rather than shifting a cent around between reads.
- */
-function divideCents(totalCents: number, weights: [string, number][]): Record<string, number> {
+// Multiply by the destination quote and divide by the source quote before
+// rounding once. Work with the original cents and the actual decimal rates.
+export function convertCents(cents: number, from: number, to: number): number | null {
+  if (!Number.isSafeInteger(cents) || cents < 0 ||
+      ![from, to].every((v) => Number.isFinite(v) && v > 0)) return null;
+  const [a, f] = decimal(from), [b, t] = decimal(to);
+  const numerator = BigInt(cents) * b * pow10(Math.max(0, f - t));
+  const denominator = a * pow10(Math.max(0, t - f));
+  const rounded = Number((numerator * 2n + denominator) / (2n * denominator));
+  return Number.isSafeInteger(rounded) ? rounded : null;
+}
+
+// Largest remainders first. New uncommitted ratios (e.g. displayed percentages)
+// use selection order. Expense entries must also honour earlier settlements.
+export function divideCents(totalCents: number, weights: [string, number][], order: "input" | "ledger" = "input"): Record<string, number> {
   const result: Record<string, number> = {};
-  const totalWeight = weights.reduce((sum, [, w]) => sum + w, 0);
-  if (totalWeight <= 0 || weights.length === 0) return result;
+  if (!Number.isSafeInteger(totalCents) || weights.length === 0 ||
+      weights.some(([, w]) => !Number.isFinite(w) || w <= 0)) return result;
 
-  const remainders: { id: string; fraction: number; index: number }[] = [];
-  let handedOut = 0;
-
-  weights.forEach(([id, weight], index) => {
-    const exact = (totalCents * weight) / totalWeight;
-    const whole = Math.floor(exact);
-    result[id] = whole;
-    handedOut += whole;
-    remainders.push({ id, fraction: exact - whole, index });
-  });
-
-  remainders.sort((a, b) => b.fraction - a.fraction || a.index - b.index);
-
-  // Floor rounds towards negative infinity, so a negative total leaves a surplus rather
-  // than a shortfall; either way the loop walks what is left down to nothing.
-  let left = totalCents - handedOut;
-  for (let i = 0; left !== 0; i = (i + 1) % remainders.length) {
-    const step = left > 0 ? 1 : -1;
-    result[remainders[i].id] += step;
-    left -= step;
+  if (weights.every(([, w]) => w === weights[0][1])) {
+    const whole = Math.floor(totalCents / weights.length);
+    for (const [id] of weights) result[id] = whole;
+    for (let i = 0; i < totalCents - whole * weights.length; i++) result[weights[i][0]]++;
+    return result;
   }
-
+  const parts = weights.map(([, w]) => decimal(w));
+  const scale = parts.reduce((n, [, digits]) => Math.max(n, digits), 0);
+  const units = parts.map(([value, digits]) => value * pow10(scale - digits));
+  const sum = units.reduce((a, b) => a + b, 0n);
+  let left = BigInt(totalCents);
+  // Only break mathematically exact ties with the 0.9.6 priority. Old
+  // amounts are reconstructed from the stored proportions on every read.
+  const originalSum = weights.reduce((s, [, w]) => s + w, 0);
+  const ranked = weights.map(([id, weight], index) => {
+    const n = BigInt(totalCents) * units[index];
+    const remainder = ((n % sum) + sum) % sum;
+    const whole = (n - remainder) / sum;
+    result[id] = Number(whole);
+    left -= whole;
+    const raw = order === "ledger" ? (totalCents * weight) / originalSum : 0;
+    const priority = Number.isFinite(raw) ? raw - Math.floor(raw) : 0;
+    return { id, remainder, priority };
+  });
+  ranked.sort((a, b) => a.remainder > b.remainder ? -1 :
+    a.remainder < b.remainder ? 1 : b.priority - a.priority);
+  for (let i = 0; i < Number(left); i++) result[ranked[i].id]++;
   return result;
+}
+
+export function paymentDelta(balance: number, original?: Pick<Balance, "balance">) {
+  return toAmount(toCents(balance) - toCents(original?.balance ?? 0));
+}
+
+export function expenseTotal(expenses: Pick<Expense, "amountBase">[]): number {
+  return toAmount(expenses.reduce((n, e) => n + toCents(e.amountBase), 0));
 }
 
 /** The weights an expense splits by: its own if uneven, otherwise one each. */
@@ -91,7 +104,7 @@ export function calculateBalances(trip: Ledger): Balance[] {
       balances[expense.paidBy].paid += cents;
     }
 
-    const shares = divideCents(cents, splitWeights(expense));
+    const shares = divideCents(cents, splitWeights(expense), "ledger");
     for (const [memberId, owed] of Object.entries(shares)) {
       // A split naming somebody who has since been removed keeps their cents out of
       // everyone else's share rather than silently redistributing them.
@@ -120,13 +133,12 @@ export function calculateBalances(trip: Ledger): Balance[] {
 }
 
 /**
- * Minimal set of transfers that settles everyone up.
+ * Suggested transfers that settles everyone up.
  *
  * In cents throughout, so the transfers add up to exactly what is owed. A single cent
  * still counts: it is somebody's, and the alternative is a balance nobody can clear.
  */
-export function calculateSettlements(trip: Trip): Settlement[] {
-  const balances = calculateBalances(trip);
+export function calculateSettlements(trip: Trip, balances = calculateBalances(trip)): Settlement[] {
   const settlements: Settlement[] = [];
 
   const creditors = balances
@@ -170,6 +182,6 @@ export function calculateSettlements(trip: Trip): Settlement[] {
  * ending up with columns that do not add to the total.
  */
 export function expenseShares(expense: Expense): Record<string, number> {
-  const cents = divideCents(toCents(expense.amountBase), splitWeights(expense));
+  const cents = divideCents(toCents(expense.amountBase), splitWeights(expense), "ledger");
   return Object.fromEntries(Object.entries(cents).map(([id, c]) => [id, toAmount(c)]));
 }

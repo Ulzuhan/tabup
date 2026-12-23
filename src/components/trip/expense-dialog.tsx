@@ -5,7 +5,7 @@ import { toast } from "sonner";
 
 import { Camera, Check, ChevronDown, Loader2 } from "lucide-react";
 import { CATEGORIES, CURRENCIES } from "@/lib/types";
-import type { Member } from "@/lib/types";
+import type { Expense, Member } from "@/lib/types";
 import { CategoryIcon, useCategoryName } from "@/components/category-icon";
 import { MemberAvatar } from "@/components/member-avatar";
 import { currencySymbol, useAmountFormatter } from "@/components/money";
@@ -27,6 +27,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { divideCents, toAmount, toCents } from "@/lib/balances";
+import { parseMoney, splitInfo, splitValues } from "@/lib/money-input";
+import { Conversion, useConversion } from "./conversion";
 import { cn } from "@/lib/utils";
 import { useServerError, useT } from "@/i18n/provider";
 
@@ -43,6 +46,7 @@ export interface ExpenseDraft {
   /** Filename of an uploaded receipt photo, if one was attached. */
   receipt?: string;
   splitMode: SplitMode;
+  savedWeights?: Record<string, number>;
   /** Per-member figure, meaning percent or currency depending on splitMode. */
   splitValues: Record<string, string>;
   date: string;
@@ -59,6 +63,8 @@ export function ExpenseDialog({
   open,
   onOpenChange,
   editing,
+  original,
+  base,
   members,
   draft,
   setDraft,
@@ -69,11 +75,13 @@ export function ExpenseDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editing: boolean;
+  original?: Expense;
+  base: string;
   members: Member[];
   draft: ExpenseDraft;
   setDraft: (patch: Partial<ExpenseDraft>) => void;
   busy: boolean;
-  onSubmit: () => void;
+  onSubmit: (expectedBase?: number) => Promise<boolean>;
   tripId: string;
 }) {
   const t = useT();
@@ -94,13 +102,9 @@ export function ExpenseDialog({
    * you read back a week later — so it is asked for, just not demanded: an expense saved
    * without one is named after its category, which is what people would have typed.
    */
-  const valid =
-    parseFloat(draft.amount) > 0 &&
-    draft.paidBy.length > 0 &&
-    draft.splitAmong.length > 0 &&
-    // An uneven split that does not add up would be scaled to fit by the server,
-    // quietly changing what everyone owes. Better to refuse than to guess.
-    splitBalanced(draft, parseFloat(draft.amount) || 0);
+  const quote = useConversion(open, draft, base, original);
+  const total = quote.amount || 0;
+  const valid = quote.ready && !!draft.paidBy && splitInfo(draft, total).balanced;
 
   const toggleSplit = (memberId: string) => {
     const inSplit = draft.splitAmong.includes(memberId);
@@ -116,7 +120,7 @@ export function ExpenseDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="tb-ledger-expense max-h-[92vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{editing ? t("expense.editTitle") : t("expense.newTitle")}</DialogTitle>
           <DialogDescription>
@@ -128,9 +132,9 @@ export function ExpenseDialog({
           id="expense-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (valid && !busy) onSubmit();
+            if (valid && !busy) void onSubmit(quote.expectedBase).then(ok => { if (!ok) quote.reload(); });
           }}
-          className="space-y-5"
+          className="space-y-4"
         >
           {/* Amount first, and focused. It is the one thing every expense has, it is
               what the person came to type, and everything below can be guessed. */}
@@ -139,14 +143,15 @@ export function ExpenseDialog({
             <div className="flex gap-2">
               <Input
                 id="amount"
-                type="number"
+                type="text"
                 inputMode="decimal"
-                step="0.01"
-                min="0"
+                aria-invalid={quote.invalid || quote.tooSmall}
+                aria-describedby="expense-conversion"
+                autoComplete="off"
                 autoFocus
                 value={draft.amount}
                 onChange={(e) => setDraft({ amount: e.target.value })}
-                placeholder="0,00"
+                placeholder={quote.placeholder}
                 className="tabular h-14 flex-1 !text-3xl font-semibold"
               />
               <Select
@@ -172,6 +177,7 @@ export function ExpenseDialog({
                 </SelectContent>
               </Select>
             </div>
+            <Conversion quote={quote} id="expense-conversion"/>
           </div>
 
           <div className="space-y-2">
@@ -197,45 +203,35 @@ export function ExpenseDialog({
             </div>
           </div>
 
-          {/* Everything with a sensible default lives behind this: the split is equal
-              among everyone, the date is today, the category is food, and the name is
-              the category unless somebody types a better one. The summary says what
-              those defaults came to, so folding them away hides nothing. */}
-          {!showDetails && (
-            <button
-              type="button"
-              onClick={() => setShowDetails(true)}
-              className="flex w-full items-center justify-between rounded-xl border border-dashed border-border px-3.5 py-2.5 text-left text-[13px] text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className="min-w-0 truncate">
+          <SplitEditor
+            members={members}
+            draft={draft}
+            setDraft={setDraft}
+            total={total}
+            base={base}
+            baseTotal={quote.baseAmount}
+            currency={draft.currency}
+            toggleSplit={toggleSplit}
+          />
+
+          <button
+            type="button"
+            onClick={() => setShowDetails(!showDetails)}
+            aria-expanded={showDetails}
+            aria-controls="expense-options"
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-dashed border-border px-3.5 py-2.5 text-left text-[13px] transition-colors outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="min-w-0">
+              <span className="block truncate font-medium">
                 {draft.description.trim() || categoryName(draft.category)}
-                {" · "}
-                {draft.splitMode === "equal" && draft.splitAmong.length === members.length
-                  ? t("expense.evenlyAmongAll")
-                  : t("expense.unevenSummary")}
               </span>
-              <ChevronDown className="size-4 shrink-0" />
-            </button>
-          )}
+              <span className="block text-xs text-muted-foreground">{t("ledger.details")}</span>
+            </span>
+            <ChevronDown className={cn("size-4 shrink-0", showDetails && "rotate-180")} />
+          </button>
 
           {showDetails && (
-            <div className="space-y-5">
-              <ReceiptScanner
-                tripId={tripId}
-                receipt={draft.receipt}
-                onScanned={(fields, filename) =>
-                  setDraft({
-                    receipt: filename,
-                    ...(fields.merchant ? { description: fields.merchant } : {}),
-                    ...(fields.total ? { amount: String(fields.total) } : {}),
-                    ...(fields.currency ? { currency: fields.currency } : {}),
-                    ...(fields.date ? { date: fields.date } : {}),
-                    ...(fields.category ? { category: fields.category } : {}),
-                  })
-                }
-                onRemoved={() => setDraft({ receipt: undefined })}
-              />
-
+            <div className="space-y-4" id="expense-options">
               <div className="space-y-2">
                 <Label htmlFor="desc">
                   {t("expense.description")}{" "}
@@ -284,6 +280,7 @@ export function ExpenseDialog({
                 </Label>
                 <Input
                   id="expense-note"
+                  maxLength={500}
                   value={draft.note}
                   onChange={(e) => setDraft({ note: e.target.value })}
                   placeholder={t("expense.notePlaceholder")}
@@ -302,13 +299,20 @@ export function ExpenseDialog({
                 />
               </div>
 
-              <SplitEditor
-                members={members}
-                draft={draft}
-                setDraft={setDraft}
-                total={parseFloat(draft.amount) || 0}
-                currency={draft.currency}
-                toggleSplit={toggleSplit}
+              <ReceiptScanner
+                tripId={tripId}
+                receipt={draft.receipt}
+                onScanned={(fields, filename) =>
+                  setDraft({
+                    receipt: filename,
+                    ...(fields.merchant ? { description: fields.merchant } : {}),
+                    ...(fields.total ? { amount: String(fields.total) } : {}),
+                    ...(fields.currency ? { currency: fields.currency } : {}),
+                    ...(fields.date ? { date: fields.date } : {}),
+                    ...(fields.category ? { category: fields.category } : {}),
+                  })
+                }
+                onRemoved={() => setDraft({ receipt: undefined })}
               />
             </div>
           )}
@@ -325,25 +329,6 @@ export function ExpenseDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-/** Rounds to cents without the floating point drift of toFixed on sums. */
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
-/**
- * Whether an uneven split adds up: percentages to 100, amounts to the expense total.
- *
- * Shared by the submit button and the running total under the member list so the form
- * cannot disagree with itself about whether it is ready.
- */
-export function splitBalanced(draft: ExpenseDraft, total: number): boolean {
-  if (draft.splitMode === "equal") return true;
-  const sum = draft.splitAmong.reduce(
-    (acc, id) => acc + (parseFloat(draft.splitValues[id] ?? "") || 0),
-    0
-  );
-  const target = draft.splitMode === "amount" ? total : 100;
-  return Math.abs(round2(sum - target)) < 0.005;
 }
 
 /**
@@ -365,6 +350,8 @@ function SplitEditor({
   draft,
   setDraft,
   total,
+  base,
+  baseTotal,
   currency,
   toggleSplit,
 }: {
@@ -372,6 +359,8 @@ function SplitEditor({
   draft: ExpenseDraft;
   setDraft: (patch: Partial<ExpenseDraft>) => void;
   total: number;
+  base: string;
+  baseTotal?: number;
   currency: string;
   toggleSplit: (id: string) => void;
 }) {
@@ -379,37 +368,20 @@ function SplitEditor({
   const t = useT();
   const included = members.filter((m) => draft.splitAmong.includes(m.id));
 
-  const valueOf = (id: string) => parseFloat(draft.splitValues[id] ?? "") || 0;
-  const sum = included.reduce((acc, m) => acc + valueOf(m.id), 0);
+  const { sum, off, invalid, balanced, portions, positive } = splitInfo(draft, total);
+  const group = useAmountFormatter(base);
+  const inBase = balanced && baseTotal !== undefined && currency !== base;
+  const converted = inBase ? divideCents(toCents(baseTotal), positive, "ledger") : {};
+  const valueOf = (id: string) => parseMoney(draft.splitValues[id] ?? "") || 0;
 
-  /** What each member ends up paying, in the trip's currency. */
-  const share = (id: string): number => {
-    if (draft.splitMode === "equal") return included.length ? total / included.length : 0;
-    if (draft.splitMode === "amount") return valueOf(id);
-    return (total * valueOf(id)) / 100;
-  };
-
-  const target = draft.splitMode === "amount" ? total : 100;
-  const off = round2(sum - target);
-  const balanced = Math.abs(off) < 0.005;
-
-  /**
-   * Switching modes keeps the split rather than resetting it: someone who typed 70/30
-   * and then wants to see it in euros should not have to type it again.
-   */
   const changeMode = (mode: SplitMode) => {
     if (mode === draft.splitMode) return;
     if (mode === "equal") {
-      setDraft({ splitMode: "equal", splitValues: {} });
+      setDraft({ splitMode: mode, splitValues: {} });
       return;
     }
-
-    const values: Record<string, string> = {};
-    for (const m of included) {
-      const current = share(m.id);
-      const next = mode === "amount" ? current : total > 0 ? (current / total) * 100 : 0;
-      values[m.id] = String(round2(next));
-    }
+    const weights = positive.length ? positive : draft.splitAmong.map((id): [string, number] => [id, 1]);
+    const values = splitValues(draft.splitAmong, weights, mode === "amount" ? toCents(total) : 10000);
     setDraft({ splitMode: mode, splitValues: values });
   };
 
@@ -419,13 +391,13 @@ function SplitEditor({
    * expense, the fix is to lower one of theirs, not to give this one a negative share.
    */
   const giveRemainder = (id: string) => {
-    const corrected = Math.max(0, round2(valueOf(id) - off));
+    const corrected = Math.max(0, toAmount(toCents(valueOf(id)) - toCents(off)));
     setDraft({ splitValues: { ...draft.splitValues, [id]: String(corrected) } });
   };
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
+      <div className="tb-ledger-modes flex flex-wrap items-center justify-between gap-1">
         <Label>{t("expense.splitAmong")}</Label>
         <div className="flex gap-0.5 rounded-lg bg-secondary p-0.5">
           {([
@@ -437,6 +409,8 @@ function SplitEditor({
               key={mode}
               type="button"
               onClick={() => changeMode(mode)}
+              aria-pressed={draft.splitMode === mode}
+              aria-label={mode === "amount" ? t("expense.amount") : label}
               className={cn(
                 "min-w-9 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                 draft.splitMode === mode
@@ -450,14 +424,15 @@ function SplitEditor({
         </div>
       </div>
 
-      <div className="space-y-1.5">
+      <div className="tb-ledger-shares space-y-1.5">
         {members.map((m) => {
           const inSplit = draft.splitAmong.includes(m.id);
           return (
             <div
               key={m.id}
               className={cn(
-                "flex items-center gap-2 rounded-lg border p-1.5 transition-colors",
+                "tb-ledger-share flex items-center gap-2 rounded-lg border p-1.5 transition-colors",
+                draft.splitMode !== "equal" && inSplit && "tb-ledger-share-edit",
                 inSplit ? "border-border bg-secondary/40" : "border-transparent opacity-45"
               )}
             >
@@ -474,10 +449,10 @@ function SplitEditor({
               {inSplit && draft.splitMode !== "equal" && (
                 <div className="flex shrink-0 items-center gap-1">
                   <Input
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    min="0"
-                    step={draft.splitMode === "amount" ? "0.01" : "1"}
+                    autoComplete="off"
+                    aria-invalid={!Number.isFinite(parseMoney(draft.splitValues[m.id] ?? ""))}
                     aria-label={
                       draft.splitMode === "amount"
                         ? `${t("expense.amount")}: ${m.name}`
@@ -487,7 +462,7 @@ function SplitEditor({
                     onChange={(e) =>
                       setDraft({ splitValues: { ...draft.splitValues, [m.id]: e.target.value } })
                     }
-                    className="tabular h-8 w-20 text-right"
+                    className="tabular h-9 w-20 text-right"
                   />
                   <span className="w-4 text-xs text-muted-foreground">
                     {draft.splitMode === "percent" ? "%" : currencySymbol(currency)}
@@ -497,8 +472,9 @@ function SplitEditor({
 
               {/* The point of all this: what it actually costs them. */}
               {inSplit && (
-                <span className="w-20 shrink-0 text-right text-sm text-muted-foreground tabular">
-                  {total > 0 ? fmt(share(m.id)) : "—"}
+                <span className="tb-ledger-portion text-right text-sm tabular">
+                  {total > 0 && balanced ? fmt(toAmount(portions[m.id] ?? 0)) : "—"}
+                  {inBase && <small>{group(toAmount(converted[m.id] ?? 0))}</small>}
                 </span>
               )}
             </div>
@@ -506,11 +482,16 @@ function SplitEditor({
         })}
       </div>
 
-      {draft.splitMode !== "equal" && (
-        <div className="flex items-center justify-between gap-2 px-1.5 text-xs">
+      {balanced && positive.length < included.length &&
+        <p className="text-xs text-muted-foreground">{t("ledger.zero")}</p>}
+      {balanced && draft.splitMode === "equal" && total > 0 && toCents(total) % included.length !== 0 &&
+        <p className="text-xs text-muted-foreground">{t("ledger.cent")}</p>}
+      {invalid ? <p role="status" className="text-xs text-warning">{t("ledger.badShare")}</p>
+        : draft.splitMode !== "equal" && (
+        <div className="flex items-center justify-between gap-2 px-1.5 text-xs" role="status">
           <span className={cn("tabular", balanced ? "text-muted-foreground" : "text-warning")}>
             {draft.splitMode === "percent"
-              ? t("expense.ofHundred", { sum: round2(sum) })
+              ? t("expense.ofHundred", { sum })
               : t("expense.ofTotal", {
                   sum: fmt(sum),
                   total: fmt(total),
@@ -525,8 +506,8 @@ function SplitEditor({
           ) : (
             <button
               type="button"
-              onClick={() => giveRemainder(included[included.length - 1]?.id)}
-              disabled={included.length === 0}
+              onClick={() => giveRemainder(included[included.length - 1].id)}
+              disabled={included.length === 0 || off > valueOf(included.at(-1)?.id ?? "")}
               className="rounded text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
               {t(off > 0 ? "expense.overBy" : "expense.shortBy", {

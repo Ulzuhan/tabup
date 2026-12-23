@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "@/app/navigation";
 import Link from "@/components/link";
 import { toast } from "sonner";
@@ -30,7 +30,8 @@ import {
   type ExpenseFilters,
 } from "@/components/trip/expense-filter";
 import { OfflineBanner } from "@/components/offline";
-import { enqueue, newClientId } from "@/lib/write-queue";
+import { parseMoney, savedPercent, splitInfo } from "@/lib/money-input";
+import { enqueue, hasReceipt, needsRateReview, newClientId, remove, writeHeaders } from "@/lib/write-queue";
 import { stuckCount } from "@/lib/use-pending";
 import { useServerError, useT } from "@/i18n/provider";
 import { useCategoryName } from "@/components/category-icon";
@@ -79,26 +80,14 @@ const emptyExpense = (currency: string, members: Member[], you: string | null): 
   date: today(),
 });
 
-/**
- * El importe que teclea la persona, como número.
- *
- * Era `parseFloat(draft.amount)`, y con la coma decimal —la que se usa en
- * español— `"12,50"` se convertía en 12 antes siquiera de salir del navegador.
- * Medio euro desaparecido sin un solo aviso. Se convierte la coma en vez de
- * truncar por ella, y lo que no sea un número entero devuelve NaN para que el
- * envío se detenga en lugar de mandar basura.
- */
-function importe(bruto: string): number {
-  const limpio = bruto.trim().replace(",", ".");
-  return limpio === "" ? NaN : Number(limpio);
-}
-
 export default function TripPage({ id }: { id: string }) {
   const t = useT();
   const serverError = useServerError();
   const categoryName = useCategoryName();
   const router = useRouter();
 
+  const sending = useRef(false);
+  const intent = useRef("");
   const [busy, setBusy] = useState(false);
   const [filters, setFilters] = useState<ExpenseFilters>(NO_FILTERS);
 
@@ -144,7 +133,10 @@ export default function TripPage({ id }: { id: string }) {
   const [deleting, setDeleting] = useState(false);
 
   const patchExpense = (patch: Partial<ExpenseDraft>) =>
-    setExpenseDraft((d) => ({ ...d, ...patch }));
+    setExpenseDraft((d) => ({
+      ...d, ...patch,
+      savedWeights: patch.splitAmong || patch.splitMode || patch.splitValues ? undefined : d.savedWeights,
+    }));
   const patchPayment = (patch: Partial<PaymentDraft>) =>
     setPaymentDraft((d) => ({ ...d, ...patch }));
 
@@ -156,6 +148,9 @@ export default function TripPage({ id }: { id: string }) {
    * the value is actually needed.
    */
   const openSettle = (suggestion?: Settlement) => {
+    if (sending.current) return;
+    toast.dismiss();
+    intent.current = "";
     if (suggestion && trip) {
       setPaymentDraft({
         from: suggestion.from, to: suggestion.to, currency: trip.currency,
@@ -164,136 +159,138 @@ export default function TripPage({ id }: { id: string }) {
     } else if (seeded) {
       setPaymentDraft((d) => ({
         ...d,
+        amount: "", note: "", date: today(),
         from: d.from || seeded.from,
         to: d.to || seeded.to,
-        currency: d.currency || trip?.currency || "EUR",
+        currency: trip?.currency || "EUR",
       }));
     }
     setSettleOpen(true);
   };
 
-  const submitExpense = async () => {
-    if (!trip) return;
-    setBusy(true);
-
-    // Percentages and exact amounts are both proportions, which is exactly what the
-    // server stores, so neither mode needs converting — only the labelling differs.
-    const shares: Record<string, number> = {};
-    if (expenseDraft.splitMode !== "equal") {
-      for (const mid of expenseDraft.splitAmong) {
-        const value = parseFloat(expenseDraft.splitValues[mid] ?? "");
-        if (value > 0) shares[mid] = value;
-      }
-    }
-
-    // Built outside the try so the offline path can queue exactly what was going to be
-    // sent, rather than reconstructing it and risking a difference.
-    const body = {
-        expenseId: editingId ?? undefined,
-        // Named after its category when nobody typed a name, which is what people
-        // would have typed anyway — and is the difference between asking for a
-        // description and demanding one.
-        description: expenseDraft.description.trim() || categoryName(expenseDraft.category),
-        amount: importe(expenseDraft.amount),
-        currency: expenseDraft.currency,
-        paidBy: expenseDraft.paidBy,
-        splitAmong: expenseDraft.splitAmong,
-        category: expenseDraft.category,
-        note: expenseDraft.note.trim() || undefined,
-        receipt: expenseDraft.receipt,
-        splitShares:
-          expenseDraft.splitMode !== "equal" && Object.keys(shares).length > 0
-            ? shares
-            : undefined,
-        date: expenseDraft.date ? new Date(expenseDraft.date).getTime() : Date.now(),
+  const toReview = pending.find(needsRateReview);
+  const reviewPending = () => {
+    if (!toReview || !trip || sending.current) return;
+    const { body: d, clientId, kind } = toReview;
+    const common = {
+      amount: String(d.amount), currency: String(d.currency ?? trip.currency),
+      date: new Date(Number(d.date ?? toReview.createdAt)).toISOString().slice(0, 10),
+      note: String(d.note ?? ""),
     };
-
-    try {
-      const res = await fetch(`/api/trips/${id}/expense`, {
-        method: editingId ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, clientId: editingId ? undefined : newClientId() }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        toast.error(serverError(err, "expense.saveFailed"));
-        return;
-      }
-
-      setExpenseOpen(false);
+    intent.current = clientId;
+    if (kind === "payment") {
+      setPaymentDraft({ ...common, from: String(d.from), to: String(d.to) });
+      setSettleOpen(true);
+    } else {
+      const ids = (d.splitAmong as string[] | undefined) ?? trip.members.map(m => m.id);
+      const weights = d.splitShares as Record<string, number> | undefined;
       setEditingId(null);
-      await loadTrip();
-      toast.success(editingId ? t("expense.updated") : t("expense.added"));
-    } catch {
-      // The request never reached the server. A new expense can wait in the queue and
-      // be delivered later; an edit cannot, because by the time it is sent the thing it
-      // edits may have moved on, and guessing there would be worse than refusing.
-      if (editingId) {
-        toast.error(t("common.serverUnreachable"));
-        return;
-      }
-
-      await enqueue({
-        clientId: newClientId(),
-        userId: trip.youAccount ?? undefined,
-        tripId: id,
-        kind: "expense",
-        body,
-        createdAt: Date.now(),
+      setExpenseDraft({
+        ...common, description: String(d.description), paidBy: String(d.paidBy),
+        category: String(d.category ?? "other"), receipt: d.receipt as string | undefined,
+        splitAmong: ids, splitMode: weights ? "percent" : "equal",
+        splitValues: savedPercent(ids, weights), savedWeights: weights,
       });
-      setExpenseOpen(false);
-      await refreshPending();
-      toast.success(t("offline.queued"));
-    } finally {
-      setBusy(false);
+      setExpenseOpen(true);
     }
   };
 
-  const submitPayment = async () => {
+  const saveEntry = async (
+    kind: "expense" | "payment", body: Record<string, unknown>, editing = false,
+  ): Promise<boolean> => {
+    if (!trip || sending.current) return false;
+    sending.current = true;
     setBusy(true);
-    const paymentBody = {
-      from: paymentDraft.from,
-      to: paymentDraft.to,
-      amount: importe(paymentDraft.amount),
-      currency: paymentDraft.currency || trip?.currency,
-      note: paymentDraft.note.trim() || undefined,
-      date: paymentDraft.date ? new Date(paymentDraft.date).getTime() : Date.now(),
-    };
+    // Keep one identity from the initial POST until the response is
+    // acknowledged, even if the server committed just before a disconnect.
+    const clientId = intent.current ||= newClientId();
+    const userId = trip.youAccount ?? undefined;
+    const reviewing = toReview?.clientId === clientId;
+    let queued = false;
     try {
-      const res = await fetch(`/api/trips/${id}/payment`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...paymentBody, clientId: newClientId() }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        toast.error(serverError(err, "settle.failed"));
-        return;
+      if (reviewing && body.currency !== trip.currency && body.expectedBase == null) {
+        toast.error(t("ledger.reviewOnline"));
+        return false;
+      }
+      try {
+        const res = await fetch(`/api/trips/${id}/${kind}`, {
+          method: editing ? "PATCH" : "POST",
+          headers: writeHeaders(userId),
+          body: JSON.stringify({ ...body, clientId: editing ? undefined : clientId }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok && (res.status < 500 || data?.code)) {
+          toast.error(serverError(data, kind === "expense" ? "expense.saveFailed" : "settle.failed"));
+          return false;
+        }
+        if (!res.ok || !hasReceipt(data)) throw new Error("No write confirmation");
+      } catch {
+        // Never replay a stale edit or attribute an anonymous write to
+        // whichever account happens to use this device later.
+        if (editing || !userId) {
+          toast.error(t("common.serverUnreachable"));
+          return false;
+        }
+        try {
+          await enqueue({ clientId, userId, tripId: id, kind, body, createdAt: Date.now() });
+          queued = true;
+        } catch {
+          toast.error(t("ledger.notQueued"));
+          return false;
+        }
       }
 
-      setSettleOpen(false);
-      setPaymentDraft((d) => ({ ...d, amount: "", note: "" }));
-      await loadTrip();
-      toast.success(t("settle.recorded"));
-    } catch {
-      await enqueue({
-        clientId: newClientId(),
-        userId: trip?.youAccount ?? undefined,
-        tripId: id,
-        kind: "payment",
-        body: paymentBody,
-        createdAt: Date.now(),
-      });
-      setSettleOpen(false);
-      setPaymentDraft((d) => ({ ...d, amount: "", note: "" }));
-      await refreshPending();
-      toast.success(t("offline.queued"));
+      intent.current = "";
+      if (kind === "expense") {
+        setExpenseOpen(false);
+        setEditingId(null);
+      } else {
+        setSettleOpen(false);
+        setPaymentDraft(d => ({ ...d, amount: "", note: "" }));
+      }
+      if (queued) await refreshPending();
+      else {
+        await loadTrip();
+        if (reviewing) await remove(clientId).catch(() => toast.error(t("common.somethingWrong")));
+      }
+      toast.success(queued ? t("offline.queued") : kind === "payment" ?
+        t("settle.recorded") : editing ? t("expense.updated") : t("expense.added"));
+      return true;
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
+
+  const original = editingId ? trip?.expenses.find(e => e.id === editingId) : undefined;
+
+  const submitExpense = async (expectedBase?: number) => {
+    const d = expenseDraft;
+    const amount = parseMoney(d.amount);
+    const { balanced, positive } = splitInfo(d, amount);
+    if (!balanced || !(amount > 0)) return false;
+    const sameDay = original && new Date(original.date).toISOString().slice(0, 10) === d.date;
+    return saveEntry("expense", {
+      expenseId: editingId ?? undefined,
+      description: d.description.trim() || categoryName(d.category),
+      amount, expectedBase, currency: d.currency, paidBy: d.paidBy,
+      category: d.category, note: d.note.trim() || (editingId ? "" : undefined),
+      receipt: d.receipt ?? (original?.receipt ? null : undefined),
+      splitAmong: positive.map(([mid]) => mid),
+      splitShares: d.splitMode === "equal" ? (editingId ? {} : undefined) : Object.fromEntries(positive),
+      date: sameDay ? original.date : new Date(d.date).getTime(),
+    }, !!editingId);
+  };
+
+  const submitPayment = (expectedBase?: number) => saveEntry("payment", {
+    from: paymentDraft.from,
+    to: paymentDraft.to,
+    amount: parseMoney(paymentDraft.amount),
+    currency: paymentDraft.currency || trip?.currency,
+    note: paymentDraft.note.trim() || undefined,
+    date: new Date(paymentDraft.date).getTime(),
+    expectedBase,
+  });
 
   const runDelete = async () => {
     if (!confirm) return;
@@ -333,11 +330,12 @@ export default function TripPage({ id }: { id: string }) {
               action: {
                 label: t("expense.undo"),
                 onClick: async () => {
-                  await fetch(`/api/trips/${id}/expense`, {
+                  const restored = await fetch(`/api/trips/${id}/expense`, {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: writeHeaders(trip?.youAccount),
                     body: JSON.stringify({
                       description: removed.description,
+                      expectedBase: removed.amountBase,
                       amount: removed.amount,
                       currency: removed.currency,
                       paidBy: removed.paidBy,
@@ -348,9 +346,10 @@ export default function TripPage({ id }: { id: string }) {
                       date: removed.date,
                       clientId: newClientId(),
                     }),
-                  }).catch(() => {});
+                  }).catch(() => null);
                   await loadTrip();
-                  toast.success(t("expense.restored"));
+                  if (restored?.ok) toast.success(t("expense.restored"));
+                  else toast.error(t("expense.saveFailed"));
                 },
               },
             });
@@ -371,6 +370,8 @@ export default function TripPage({ id }: { id: string }) {
     if (!trip) return;
     setEditingId(null);
     setExpenseDraft(emptyExpense(trip.currency, trip.members, trip.you));
+    toast.dismiss();
+    intent.current = "";
     setExpenseOpen(true);
   };
 
@@ -392,9 +393,12 @@ export default function TripPage({ id }: { id: string }) {
       note: expense.note ?? "",
       receipt: expense.receipt,
       splitMode: expense.splitShares ? "percent" : "equal",
-      splitValues: normaliseToPercent(expense.splitShares),
+      splitValues: savedPercent(expense.splitAmong, expense.splitShares),
+      savedWeights: expense.splitShares,
       date: today(),
     });
+    toast.dismiss();
+    intent.current = "";
     setExpenseOpen(true);
     toast.info(t("expense.duplicated"));
   };
@@ -413,9 +417,12 @@ export default function TripPage({ id }: { id: string }) {
       splitMode: expense.splitShares ? "percent" : "equal",
       // Stored shares are proportions on an arbitrary scale, so they are normalised to
       // percentages — the one reading that is always right, whatever scale was used.
-      splitValues: normaliseToPercent(expense.splitShares),
+      splitValues: savedPercent(expense.splitAmong, expense.splitShares),
+      savedWeights: expense.splitShares,
       date: new Date(expense.date).toISOString().split("T")[0],
     });
+    toast.dismiss();
+    intent.current = "";
     setExpenseOpen(true);
   };
 
@@ -455,9 +462,12 @@ export default function TripPage({ id }: { id: string }) {
         onDelete={() => setConfirm({ type: "trip", id })}
       />
 
-      <OfflineBanner stale={stale} />
+      {pending.length === 0 && <OfflineBanner stale={stale} />}
       <PendingBanner
         count={pending.length}
+        awaitingRate={view?.awaitingRate ?? false}
+        reviewMessage={toReview ? serverError({ code: toReview.lastError }, "common.somethingWrong") : undefined}
+        onReview={reviewPending}
         stuck={stuckCount(pending)}
         onFlush={() => flushPending()}
       />
@@ -473,6 +483,7 @@ export default function TripPage({ id }: { id: string }) {
         total={view?.totalExpenses ?? trip.totalExpenses}
         currency={trip.currency}
         expenseCount={view?.expenses.length ?? 0}
+        awaitingRate={view?.awaitingRate}
         memberCount={trip.members.length}
         // From the merged view, so an expense typed with no signal moves it straight
         // away. Null until they have said which participant they are.
@@ -487,6 +498,7 @@ export default function TripPage({ id }: { id: string }) {
           <h2>{t("demo.suggestions")}</h2>
           <SettlementList
             settlements={view?.settlements ?? []}
+            awaitingRate={view?.awaitingRate}
             members={trip.members}
             currency={trip.currency}
             onRecordPayment={openSettle}
@@ -516,13 +528,13 @@ export default function TripPage({ id }: { id: string }) {
           </Button>
 
           {/* The bar only earns its space once there is enough to sift through. */}
-          {trip.expenses.length > 5 && (
+          {(view?.expenses.length ?? trip.expenses.length) > 5 && (
             <ExpenseFilterBar
               members={trip.members}
               filters={filters}
               onChange={setFilters}
               shown={visibleExpenses.length}
-              total={trip.expenses.length}
+              total={view?.expenses.length ?? trip.expenses.length}
             />
           )}
 
@@ -531,7 +543,7 @@ export default function TripPage({ id }: { id: string }) {
             expenses={visibleExpenses}
             members={trip.members}
             currency={trip.currency}
-            totalCount={trip.expenses.length}
+            totalCount={view?.expenses.length ?? trip.expenses.length}
             onEdit={openEditExpense}
             onDuplicate={duplicateExpense}
             onComment={setCommenting}
@@ -541,18 +553,18 @@ export default function TripPage({ id }: { id: string }) {
         </TabsContent>
 
         <TabsContent value="split" className="tu-breakdown">
-          {!(view?.expenses.length) && <p>{t("trip.noExpensesHint")}</p>}
-          {(view?.expenses.length ?? 0) > 0 && (
+          {!(view?.pricedExpenses.length || view?.payments.length) && <p>{t("trip.noExpensesHint")}</p>}
+          {!!(view?.pricedExpenses.length || view?.payments.length) && (
             <BalancesCard
               balances={view?.balances ?? []}
-              expenses={view?.expenses ?? []}
+              expenses={view?.pricedExpenses ?? []}
               members={trip.members}
               currency={trip.currency}
             />
           )}
 
           <SpendingPace
-            expenses={view?.expenses ?? []}
+            expenses={view?.pricedExpenses ?? []}
             currency={trip.currency}
             budget={trip.budget}
             startedAt={trip.createdAt}
@@ -567,7 +579,7 @@ export default function TripPage({ id }: { id: string }) {
 
         <TabsContent value="history" className="mt-4">
           <PaymentHistory
-            payments={trip.payments}
+            payments={view?.payments ?? trip.payments}
             members={trip.members}
             currency={trip.currency}
             onDelete={(paymentId) => setConfirm({ type: "payment", id: paymentId })}
@@ -614,8 +626,11 @@ export default function TripPage({ id }: { id: string }) {
       />
 
       <ExpenseDialog
+        key={expenseOpen ? "edit-open" : "edit-closed"}
         open={expenseOpen}
-        onOpenChange={setExpenseOpen}
+        base={trip.currency}
+        original={original}
+        onOpenChange={open => { if (!sending.current) setExpenseOpen(open); }}
         editing={Boolean(editingId)}
         members={trip.members}
         draft={expenseDraft}
@@ -626,9 +641,12 @@ export default function TripPage({ id }: { id: string }) {
       />
 
       <SettleDialog
+        key={settleOpen ? "pay-open" : "pay-closed"}
+        balances={view?.balances ?? []}
+        settlements={view?.settlements ?? []}
         tripId={id}
         open={settleOpen}
-        onOpenChange={setSettleOpen}
+        onOpenChange={open => { if (!sending.current) setSettleOpen(open); }}
         members={trip.members}
         currency={trip.currency}
         draft={paymentDraft}
@@ -714,31 +732,4 @@ function TripSkeleton() {
       </div>
     </div>
   );
-}
-
-/**
- * Turns stored split shares into percentages that add up to 100.
- *
- * Shares are proportions on whatever scale they were entered with — "3 and 1" and
- * "75 and 25" mean the same thing — so reopening an expense shows the share of the
- * total rather than the raw numbers somebody happened to type.
- */
-function normaliseToPercent(shares?: Record<string, number>): Record<string, string> {
-  if (!shares) return {};
-  const entries = Object.entries(shares);
-  const total = entries.reduce((sum, [, v]) => sum + v, 0);
-  if (total <= 0) return {};
-
-  const percents = entries.map(([id, v]) => [id, Math.round((v / total) * 10000) / 100] as const);
-
-  // Rounding can leave the total at 99.99; the difference goes on the largest share,
-  // where a hundredth of a percent is least visible.
-  const drift = Math.round((100 - percents.reduce((s, [, p]) => s + p, 0)) * 100) / 100;
-  if (drift !== 0 && percents.length > 0) {
-    const biggest = percents.reduce((a, b) => (b[1] > a[1] ? b : a));
-    const index = percents.findIndex(([id]) => id === biggest[0]);
-    percents[index] = [biggest[0], Math.round((biggest[1] + drift) * 100) / 100];
-  }
-
-  return Object.fromEntries(percents.map(([id, p]) => [id, String(p)]));
 }

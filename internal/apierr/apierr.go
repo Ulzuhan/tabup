@@ -41,6 +41,8 @@ const (
 	SettleFirst   Code = "settle_first"
 
 	// Money
+	EntryChanged     Code = "entry_changed"
+	TooSmall         Code = "conversion_too_small"
 	AmountRange      Code = "amount_range"
 	SplitEmpty       Code = "split_empty"
 	AmountNotANumber Code = "amount_not_a_number"
@@ -102,7 +104,9 @@ var text = map[Code]string{
 	NotAnAccount:  "Only somebody with an account, still in the trip, can be given it",
 	SettleFirst:   "Settle up before removing them",
 
-	AmountRange:      "Amount must be a positive finite number up to 1 billion",
+	EntryChanged:     "The entry has changed. Refresh the group before trying again.",
+	TooSmall:         "The converted amount rounds to zero in the group currency",
+	AmountRange:      "Enter an amount from 0.01 to 1 billion with up to two decimals",
 	SplitEmpty:       "An expense has to be split between at least one person",
 	AmountNotANumber: "That amount is not a number. Use a dot for decimals: 12.50",
 	BudgetRange:      "Budget must be a positive number up to 1 billion",

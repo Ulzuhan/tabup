@@ -168,6 +168,7 @@ type Expense struct {
 	Note          *string  `json:"note,omitempty"`
 	Receipt       *string  `json:"receipt,omitempty"`
 
+	ClientID string  `json:"clientId,omitempty"` // only returned to the original author
 	Mine     *bool   `json:"mine,omitempty"`
 	By       *string `json:"by,omitempty"`
 	Comments *int    `json:"comments,omitempty"`
@@ -186,7 +187,8 @@ type Payment struct {
 	Date          int64   `json:"date"`
 	Note          *string `json:"note,omitempty"`
 
-	Mine *bool `json:"mine,omitempty"`
+	ClientID string `json:"clientId,omitempty"`
+	Mine     *bool  `json:"mine,omitempty"`
 }
 
 // Trip is getTrip(): a trip with everything in it nested.
@@ -391,14 +393,12 @@ func GetTrip(ctx context.Context, q db.Querier, id string) (*Trip, error) {
 		return nil, err
 	}
 
-	// Splits are grouped in memory: one query beats one per expense. No ORDER
-	// BY, as in Node: the plan (splits_expense_idx) returns them in insertion
-	// order, which is what decides who gets a leftover cent.
+	// Use insertion order for tied shares, independent of the query plan.
 	rows, err = q.QueryContext(ctx, `SELECT "expense_splits"."expense_id", "expense_splits"."member_id",
 			"expense_splits"."share"
 		FROM "expense_splits"
 		INNER JOIN "expenses" ON "expense_splits"."expense_id" = "expenses"."id"
-		WHERE "expenses"."trip_id" = ?`, id)
+		WHERE "expenses"."trip_id" = ? ORDER BY "expense_splits".rowid`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -625,23 +625,23 @@ func PayToFor(ctx context.Context, q db.Querier, tripID, memberID string) (*stri
 	return strPtr(payTo), nil
 }
 
-// AuthoredBy is authoredBy(): which expenses and payments of a trip one
+// AuthoredBy is authoredBy(): write IDs and retry keys for expenses and payments one
 // account wrote.
-func AuthoredBy(ctx context.Context, q db.Querier, tripID, userID string) (expenses, payments map[string]bool, err error) {
-	ids := func(table string) (map[string]bool, error) {
-		rows, err := q.QueryContext(ctx, `SELECT "id" FROM "`+table+`" WHERE ("`+table+`"."trip_id" = ? AND "`+
+func AuthoredBy(ctx context.Context, q db.Querier, tripID, userID string) (expenses, payments map[string]string, err error) {
+	ids := func(table string) (map[string]string, error) {
+		rows, err := q.QueryContext(ctx, `SELECT "id", coalesce("client_id", '') FROM "`+table+`" WHERE ("`+table+`"."trip_id" = ? AND "`+
 			table+`"."created_by" = ?)`, tripID, userID)
 		if err != nil {
 			return nil, err
 		}
-		out := map[string]bool{}
+		out := map[string]string{}
 		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
+			var id, key string
+			if err := rows.Scan(&id, &key); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			out[id] = true
+			out[id] = key
 		}
 		return out, closeRows(rows)
 	}
@@ -717,7 +717,7 @@ func FindExpenseByClientID(ctx context.Context, q db.Querier, tripID, clientID s
 		return nil, err
 	}
 	rows, err := q.QueryContext(ctx, `SELECT "member_id", "share" FROM "expense_splits"
-		WHERE "expense_splits"."expense_id" = ?`, e.ID)
+		WHERE "expense_splits"."expense_id" = ? ORDER BY rowid`, e.ID)
 	if err != nil {
 		return nil, err
 	}

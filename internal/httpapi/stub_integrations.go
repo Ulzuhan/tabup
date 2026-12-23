@@ -109,7 +109,7 @@ func (d *ratesDep) Convert(ctx context.Context, amount float64, from, to string,
 	if err != nil {
 		return Conversion{}, err
 	}
-	return Conversion{Amount: c.Amount, RateUsed: c.RateUsed}, nil
+	return Conversion{Amount: c.Amount, RateUsed: c.RateUsed, Rate: c.Rate}, nil
 }
 
 // notifierDep is Notifier on top of src/lib/push.ts's port.

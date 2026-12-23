@@ -42,8 +42,8 @@ export interface PendingWrite {
    * access to, 404 is not retryable, and the write — the one thing in this app that
    * exists nowhere else — was deleted. Watched happen end to end before this was written.
    *
-   * Absent only on writes queued before this existed; those are still sent, because
-   * stranding somebody's expense forever is the worse of the two mistakes.
+   * Legacy rows with no owner stay in the local store. Assigning them to
+   * the current browser session could debit somebody else’s account.
    */
   userId?: string;
   tripId: string;
@@ -81,7 +81,9 @@ async function withStore<T>(
     return await new Promise<T>((resolve, reject) => {
       const tx = db.transaction(STORE, mode);
       const request = fn(tx.objectStore(STORE));
-      request.onsuccess = () => resolve(request.result);
+      // A successful request can still roll back (quota, closing tab).
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
       request.onerror = () => reject(request.error);
     });
   } finally {
@@ -100,9 +102,20 @@ export async function enqueue(write: Omit<PendingWrite, "attempts">): Promise<vo
   notify();
 }
 
-/** Whose a queued write is. Anything from before ownership was recorded is everyone's. */
+// Keep pre-account records intact. Never guess an owner on a shared device.
 const belongsTo = (write: PendingWrite, userId?: string) =>
-  write.userId === undefined || write.userId === userId;
+  !!userId && write.userId === userId;
+
+export function writeHeaders(userId?: string | null): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (userId) headers["X-TabUp-Account"] = userId;
+  return headers;
+}
+
+export function hasReceipt(body: unknown): boolean {
+  return !!body && typeof body === "object" && "id" in body &&
+    typeof body.id === "string" && body.id.length > 0;
+}
 
 export async function pendingFor(tripId: string, userId?: string): Promise<PendingWrite[]> {
   if (typeof indexedDB === "undefined") return [];
@@ -175,6 +188,11 @@ let flushing = false;
  */
 const RETRYABLE = new Set([401, 403, 408, 429]);
 
+export function needsRateReview(write: PendingWrite) {
+  return write.lastError === "entry_changed" || write.lastError === "conversion_too_small" ||
+    write.lastError === "invalid_currency";
+}
+
 /**
  * How many failures before the app stops calling it "waiting for a connection".
  *
@@ -188,7 +206,7 @@ export async function flushQueue(
   /** Only this account's writes are sent. Without one, nothing is: see `PendingWrite`. */
   userId?: string
 ): Promise<{ sent: number; failed: number; dropped: number }> {
-  if (flushing || typeof navigator === "undefined" || !navigator.onLine) {
+  if (!userId || flushing || typeof navigator === "undefined" || !navigator.onLine) {
     return { sent: 0, failed: 0, dropped: 0 };
   }
 
@@ -199,19 +217,27 @@ export async function flushQueue(
 
   try {
     for (const write of await allPending(userId)) {
+      // Don't retry an obsolete quote, or silently agree to a different one.
+      if (needsRateReview(write)) continue;
       const path = write.kind === "expense" ? "expense" : "payment";
       try {
         const res = await fetch(`/api/trips/${write.tripId}/${path}`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: writeHeaders(userId),
           body: JSON.stringify({ ...write.body, clientId: write.clientId }),
         });
 
         if (res.ok) {
+          if (!hasReceipt(await res.json())) throw new Error("Missing receipt");
           await remove(write.clientId);
           sent++;
         } else if (res.status >= 400 && res.status < 500 && !RETRYABLE.has(res.status)) {
           const data = await res.json().catch(() => ({}));
+          if (needsRateReview({ ...write, lastError: data.code })) {
+            await recordFailure(write, data.code);
+            failed++;
+            continue;
+          }
           await remove(write.clientId);
           dropped++;
           // Reported to the caller as well, which surfaces it to the person who typed

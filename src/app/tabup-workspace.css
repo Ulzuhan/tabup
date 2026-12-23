@@ -168,3 +168,87 @@
 [data-slot=dialog-content] {max-height:calc(100dvh - 32px);overflow-y:auto}
 [data-slot=dialog-title] {padding-right:24px}
 .tb-fixed-item>div:last-child {opacity:1}
+
+/* Group-currency previews use the same accent and sign rules as the ledger. */
+.tb-ledger-quote, .tb-ledger-payment-preview {
+  border:1px solid var(--mint-line); border-radius:12px;
+  background:var(--mint-bg); padding:10px 13px; font-size:.82rem;
+  line-height:1.4; font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+.tb-ledger-quote,.tb-ledger-actions,.tb-ledger-actions>div,.tb-ledger-remaining,.tb-ledger-after {
+  display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; justify-content:space-between;
+}
+.tb-ledger-quote {color:var(--primary)}
+.tb-ledger-quote>div {flex:1 0 8rem}
+.tb-ledger-quote small,.tb-ledger-portion small {display:block;font-size:.76rem;color:var(--muted-foreground)}
+.tb-ledger-quote strong {font-size:1.02rem}
+.tb-ledger-actions>span {display:flex;flex-wrap:wrap;gap:4px}
+.tb-ledger-actions>div {gap:5px}
+.tb-ledger-actions button {
+  background:var(--card);border:1px solid var(--mint-line);border-radius:8px;
+  color:var(--primary);min-height:34px;cursor:pointer;font-weight:600;padding:0 11px;
+}
+.tb-ledger-actions button:hover {border-color:var(--primary)}
+.tb-ledger-remaining {padding:7px 0 9px;color:var(--primary);font-weight:550}
+.tb-ledger-remaining[data-over=true] {color:var(--warning)}
+.tb-ledger-remaining strong {font-size:1.34rem;letter-spacing:-.035em}
+.tb-ledger-payment-preview p {padding-top:7px;border-top:1px solid var(--mint-line);margin-bottom:3px;color:var(--muted-foreground);font-size:.76rem}
+.tb-ledger-payment-preview p:first-child {border:0;padding-top:0}
+.tb-ledger-after>span {display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px}
+.tb-ledger-after .tabular {font-weight:600}
+.tb-ledger-over {display:flex;gap:9px;align-items:flex-start;padding:12px 0 2px;color:var(--warning);cursor:pointer}
+.tb-ledger-over input {accent-color:var(--primary);width:18px;height:18px;flex-shrink:0}
+.tb-ledger-parties {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;gap:8px}
+.tb-ledger-parties>div:nth-child(2) {height:44px;align-items:center;transform:rotate(-90deg)}
+.tb-ledger-parties [data-slot=select-trigger]>span:first-child {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
+.tb-ledger-portion {overflow-wrap:anywhere;font-weight:550;max-width:38%}
+.tb-ledger-share input {min-width:0}
+.tb-ledger-share-edit {flex-wrap:wrap}
+.tb-ledger-share-edit>button {min-width:74px}
+.tb-ledger-balance-help {color:var(--muted-foreground);padding-top:12px;font-size:.83rem;border-top:1px solid var(--border)}
+.tu-breakdown-table[data-payments=true] :is(.tu-cols,.tu-data) {
+  grid-template-columns:minmax(0,1.35fr) repeat(4,minmax(0,1fr));overflow-wrap:anywhere;
+}
+@media (max-width:820px) {
+  .tu-breakdown-table[data-payments=true] .tu-cols {display:none}
+  .tu-breakdown-table[data-payments=true] .tu-data {grid-template-columns:repeat(2,minmax(0,1fr));text-align:left}
+  .tu-breakdown-table[data-payments=true] .tu-data>div:first-child {grid-column:1/-1}
+  .tu-breakdown-table[data-payments=true] .tu-data small {position:static;clip-path:none;display:block;color:var(--muted-foreground);margin-bottom:4px}
+}
+@media (max-width:525px) {
+  #expense-form, #settle-form, .tb-ledger-settle, [data-slot=dialog-content]:has(#expense-form) {min-width:0;grid-template-columns:minmax(0,1fr)}
+  #expense-form input, #settle-form input {min-width:0;font-size:16px}
+  .tb-ledger-actions button {min-height:38px}
+  .tb-ledger-share-edit {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px}
+  .tb-ledger-share-edit>.tb-ledger-portion {grid-column:1/-1;max-width:none;display:flex;justify-content:flex-end;gap:8px;align-items:baseline}
+}
+@media (max-width:370px) {
+  .tb-ledger-parties {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .tb-ledger-parties>div:nth-child(2) {display:none}
+  .tb-ledger-actions>div {flex:1}
+  .tb-ledger-actions button {flex:1}
+  .tu-breakdown-table[data-payments=false] .tu-data {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.tb-ledger-expense #amount+button {height:56px}
+.tb-ledger-expense #amount {min-width:0}
+.tb-ledger-expense :is(#amount,[data-slot=select-trigger]),.tb-ledger-settle :is(#settle-amount,[data-slot=select-trigger]) {border-radius:11px}
+.tb-ledger-settle [data-slot=select-trigger] {height:44px}
+.tb-ledger-expense .tb-ledger-shares {max-height:min(42dvh,320px);overflow-y:auto;padding:1px;scroll-padding-block:6px}
+.tb-ledger-expense .tb-ledger-shares .tb-ledger-share button {min-height:30px}
+.tb-ledger-expense button[aria-pressed] {overflow-wrap:anywhere;min-height:34px}
+.tb-ledger-expense .tb-ledger-shares .tb-ledger-share {background-color:color-mix(in srgb,var(--secondary) 38%,transparent);border-radius:10px}
+#expense-form .tb-ledger-portion {line-height:1.25}
+#expense-form button[aria-pressed=true] {font-weight:600}
+:is(.tb-ledger-settle,.tb-ledger-expense) [data-slot=dialog-footer] button {min-height:40px}
+
+.tb-ledger-modes [aria-pressed] {white-space:nowrap}
+.tb-ledger-portion,.tb-ledger-quote strong {font-variant-numeric:tabular-nums}
+.tb-ledger-expense .tb-ledger-share>button>span:first-child {flex-shrink:0}
+.tb-ledger-expense .tb-ledger-share>button>span:last-child {min-width:0}
+.tb-ledger-expense .tb-ledger-share>button {text-align:left}
+.tb-pay-field {display:flex;align-items:center;min-width:0;flex:1;position:relative}
+.tb-pay-field>span {margin-inline:11px 6px;flex-shrink:0;pointer-events:none}
+.tb-pay-field #settle-amount {padding-left:0;flex:1;min-width:0;background:none;border:none;box-shadow:none}
+.tb-pay-field::before {content:"";position:absolute;inset:0;border-radius:11px;border:1px solid var(--input);background:color-mix(in srgb,var(--input) 16%,transparent);pointer-events:none}
+.tb-pay-field:focus-within::before {border-color:var(--ring);box-shadow:0 0 0 3px var(--mint-line)}
+.tb-pay-field:has([aria-invalid=true])::before {border-color:var(--destructive)}

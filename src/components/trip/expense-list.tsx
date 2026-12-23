@@ -1,5 +1,7 @@
 "use client";
 
+import { expenseTotal } from "@/lib/balances";
+
 import {
   CloudOff,
   CopyPlus,
@@ -85,7 +87,7 @@ export function ExpenseList({
               {formatDay(day, t, intlLocale)}
             </h3>
             <span className="tabular text-xs text-muted-foreground">
-              {fmt(dayExpenses.reduce((sum, e) => sum + e.amountBase, 0))}
+              {dayExpenses.some(e => e.awaitingRate) ? t("ledger.pending") : fmt(expenseTotal(dayExpenses))}
             </span>
           </div>
 
@@ -149,7 +151,7 @@ export function ExpenseList({
                     <p className="text-sm font-medium">
                       <Money amount={expense.amount} currency={expense.currency} />
                     </p>
-                    {foreign && (
+                    {foreign && !expense.awaitingRate && (
                       <p className="text-xs text-muted-foreground">
                         ≈ <Money amount={expense.amountBase} currency={currency} />
                       </p>
@@ -160,7 +162,7 @@ export function ExpenseList({
                         className="mt-0.5 h-4 gap-1 border-warning/30 px-1 text-[10px] text-warning"
                       >
                         <TriangleAlert className="size-2.5" />
-                        {t("trip.rateWarning")}
+                        {expense.awaitingRate ? t("ledger.pending") : t("ledger.approx")}
                       </Badge>
                     )}
                   </div>

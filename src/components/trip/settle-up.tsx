@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CheckCircle2, Trash2, Wallet } from "lucide-react";
+import { ArrowRight, CheckCircle2, Clock3, Trash2, Wallet } from "lucide-react";
 import type { Member, Payment, Settlement } from "@/lib/types";
 import { MemberAvatar } from "@/components/member-avatar";
 import { Money } from "@/components/money";
@@ -9,8 +9,9 @@ import { Button } from "@/components/ui/button";
 import { EmptyPanel } from "./empty-panel";
 
 /** Suggestions open an editable draft. Only the dialog can record a payment. */
-export function SettlementList({ settlements, members, currency, onRecordPayment }: {
+export function SettlementList({ settlements, members, currency, awaitingRate, onRecordPayment }: {
   settlements: Settlement[];
+  awaitingRate?: boolean;
   members: Member[];
   currency: string;
   onRecordPayment: (suggestion?: Settlement) => void;
@@ -30,7 +31,9 @@ export function SettlementList({ settlements, members, currency, onRecordPayment
           <Money className="text-primary" amount={s.amount} currency={currency}/>
         </button>
       </li>)}
-    </ul> : <div className="tu-all-paid"><CheckCircle2 size={20}/>{t("trip.allSettledHint")}</div>}
+    </ul> : awaitingRate ?
+      <div className="flex items-center gap-2 py-3 text-sm text-warning"><Clock3 size={18}/>{t("ledger.unpriced")}</div>
+      : <div className="tu-all-paid"><CheckCircle2 size={20}/>{t("trip.allSettledHint")}</div>}
     <Button variant="outline" onClick={() => onRecordPayment()}>
       <Wallet className="size-4"/>{t("trip.recordPayment")}
     </Button>
@@ -97,11 +100,13 @@ export function PaymentHistory({
                   currency={payment.currency ?? currency}
                   className="text-sm font-medium"
                 />
-                {payment.currency && payment.currency !== currency && (
+                {payment.currency && payment.currency !== currency && !payment.awaitingRate && (
                   <p className="text-xs text-muted-foreground">
                     ≈ <Money amount={payment.amountBase} currency={currency} />
                   </p>
                 )}
+                {(payment.pending || payment.rateAvailable === false && payment.currency !== currency) &&
+                  <p className="text-xs text-warning">{payment.pending ? t("ledger.pending") : t("ledger.approx")}</p>}
               </div>
 
               {/* Undoing a settle-up is rewriting what somebody says they were paid, so

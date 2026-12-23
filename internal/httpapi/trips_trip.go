@@ -278,7 +278,7 @@ func (s *Server) tripView(ctx context.Context, id string, authz *Authorized) (*t
 		}
 		return nil, nil
 	}
-	for _, b := range balances.CalculateBalances(maths) {
+	for _, b := range balances.Statement(maths) {
 		name, emoji := nameOf(b.MemberID)
 		view.Balances = append(view.Balances, tripBalanceView{Balance: b, Name: name, Emoji: emoji})
 	}
@@ -289,11 +289,8 @@ func (s *Server) tripView(ctx context.Context, id string, authz *Authorized) (*t
 			FromName: fromName, FromEmoji: fromEmoji, ToName: toName, ToEmoji: toEmoji})
 	}
 
-	total := 0.0
-	for _, e := range trip.Expenses {
-		total += e.AmountBase
-	}
-	view.TotalExpenses = RoundCents(total)
+	total := balances.Total(maths)
+	view.TotalExpenses = total
 
 	user := authz.User
 	you, err := store.MemberForUser(ctx, s.db, id, user.ID)
@@ -331,7 +328,9 @@ func (s *Server) tripView(ctx context.Context, id string, authz *Authorized) (*t
 	view.Expenses = make([]store.Expense, len(trip.Expenses))
 	for i, e := range trip.Expenses {
 		// Whoever typed it, and whoever it says paid.
-		mine := isOwner || writtenExpenses[e.ID] || (you != nil && e.PaidBy == you.ID)
+		key, author := writtenExpenses[e.ID]
+		e.ClientID = key
+		mine := isOwner || author || (you != nil && e.PaidBy == you.ID)
 		e.Mine = &mine
 		// Only when it differs from the payer.
 		if author, ok := authors[e.ID]; ok {
@@ -345,7 +344,9 @@ func (s *Server) tripView(ctx context.Context, id string, authz *Authorized) (*t
 	}
 	view.Payments = make([]store.Payment, len(trip.Payments))
 	for i, p := range trip.Payments {
-		mine := isOwner || writtenPayments[p.ID] || (you != nil && (p.From == you.ID || p.To == you.ID))
+		key, author := writtenPayments[p.ID]
+		p.ClientID = key
+		mine := isOwner || author || (you != nil && (p.From == you.ID || p.To == you.ID))
 		p.Mine = &mine
 		view.Payments[i] = p
 	}

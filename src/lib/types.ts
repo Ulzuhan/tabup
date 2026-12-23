@@ -55,6 +55,8 @@ export interface Member {
 
 export interface Expense {
   id: string;
+  clientId?: string;
+  awaitingRate?: boolean;
   description: string;
   amount: number;
   currency: string;
@@ -92,6 +94,9 @@ export interface Expense {
 
 export interface Payment {
   id: string;
+  clientId?: string;
+  pending?: boolean;
+  awaitingRate?: boolean;
   from: string; // member id who paid
   to: string; // member id who received
   amount: number; // as handed over, in `currency`

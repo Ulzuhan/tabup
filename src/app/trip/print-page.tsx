@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { calculateBalances, calculateSettlements, expenseShares, expenseTotals } from "@/lib/balances";
+import { calculateBalances, calculateSettlements, expenseShares, expenseTotals, expenseTotal, paymentDelta } from "@/lib/balances";
 import { moneyFormatter } from "@/components/money";
 import type { TripData } from "@/components/trip/types";
 import { PrintButton } from "./print-button";
-import { useIntlLocale, useLocale } from "@/i18n/provider";
+import { useIntlLocale, useLocale, useT } from "@/i18n/provider";
 import { PRINT_MESSAGES } from "@/i18n/print";
 import { NotFound } from "@/app/not-found";
 
@@ -20,6 +20,7 @@ import { NotFound } from "@/app/not-found";
  * balances from the same functions the server uses.
  */
 export default function PrintPage({ id }: { id: string }) {
+  const t = useT();
   const locale = useLocale();
   const intl = useIntlLocale();
   const text = PRINT_MESSAGES[locale];
@@ -42,8 +43,8 @@ export default function PrintPage({ id }: { id: string }) {
 
   const balances = calculateBalances(trip);
   const original = expenseTotals(trip);
-  const settlements = calculateSettlements(trip);
-  const total = trip.expenses.reduce((sum, e) => sum + e.amountBase, 0);
+  const settlements = calculateSettlements(trip, balances);
+  const total = expenseTotal(trip.expenses);
   const money = moneyFormatter(intl, trip.currency);
   const day = (ms: number) => new Date(ms).toLocaleDateString(intl);
   const name = (memberId: string) =>
@@ -154,6 +155,7 @@ export default function PrintPage({ id }: { id: string }) {
                       {e.currency !== trip.currency && (
                         <span className="block text-[11px] text-[#6b6f80]">
                           {moneyFormatter(intl, e.currency)(e.amount)}
+                          {e.rateAvailable === false && ` · ${t("ledger.approx")}`}
                         </span>
                       )}
                     </td>
@@ -190,7 +192,15 @@ export default function PrintPage({ id }: { id: string }) {
                       <td>{name(p.from)}</td>
                       <td>{name(p.to)}</td>
                       <td>{p.note ?? ""}</td>
-                      <td className="num">{moneyFormatter(intl, p.currency ?? trip.currency)(p.amount)}</td>
+                      <td className="num">
+                        {money(p.amountBase)}
+                        {p.currency && p.currency !== trip.currency && (
+                          <span className="block text-[11px] text-[#6b6f80]">
+                            {moneyFormatter(intl, p.currency)(p.amount)}
+                            {p.rateAvailable === false && ` · ${t("ledger.approx")}`}
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   ))}
               </tbody>
@@ -205,6 +215,7 @@ export default function PrintPage({ id }: { id: string }) {
               <th>{text.person}</th>
               <th className="num">{text.paid}</th>
               <th className="num">{text.share}</th>
+              {trip.payments.length > 0 && <th className="num">{t("ledger.payments")}</th>}
               <th className="num">{text.balance}</th>
             </tr>
           </thead>
@@ -214,6 +225,9 @@ export default function PrintPage({ id }: { id: string }) {
                 <td>{name(b.memberId)}</td>
                 <td className="num">{money(original.get(b.memberId)!.totalPaid)}</td>
                 <td className="num">{money(original.get(b.memberId)!.totalShare)}</td>
+                {trip.payments.length > 0 && (
+                  <td className="num">{money(paymentDelta(b.balance, original.get(b.memberId)))}</td>
+                )}
                 <td className="num font-medium">
                   {b.balance >= 0.01 ? "+" : b.balance <= -0.01 ? "−" : ""}
                   {money(Math.abs(b.balance))}
@@ -222,6 +236,8 @@ export default function PrintPage({ id }: { id: string }) {
             ))}
           </tbody>
         </table></div>
+
+        {trip.payments.length > 0 && <p className="mt-2 text-[12px]">{t("ledger.formula")}</p>}
 
         <h2>{text.settlements}</h2>
         {settlements.length === 0 ? (

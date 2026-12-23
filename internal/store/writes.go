@@ -352,9 +352,8 @@ func findExpense(ctx context.Context, q db.Querier, tripID, expenseID string) (*
 	return nil, nil
 }
 
-// UpdateExpense is updateExpense(): the row and its splits in one
-// transaction, the splits replaced wholesale. Note, receipt and client id are
-// not part of an edit.
+// UpdateExpense atomically replaces the fields resolved by the handler and
+// the split. The original author and client receipt are immutable.
 func UpdateExpense(ctx context.Context, sqlDB *sql.DB, tripID, expenseID string, in ExpenseInput) (*Expense, error) {
 	if !IsValidID(tripID) || !IsValidID(expenseID) {
 		return nil, nil
@@ -364,18 +363,12 @@ func UpdateExpense(ctx context.Context, sqlDB *sql.DB, tripID, expenseID string,
 		return nil, err
 	}
 	err = db.InTx(ctx, sqlDB, func(tx *sql.Tx) error {
-		// exchangeRate undefined is left out of the SET, as Drizzle did.
-		set := `"description" = ?, "amount" = ?, "currency" = ?, "amount_base" = ?, "paid_by" = ?,
-			"category" = ?, "date" = ?, `
-		args := []any{in.Description, in.Amount, in.Currency, in.AmountBase, in.PaidBy, in.Category, in.Date}
-		if in.ExchangeRate != nil {
-			set += `"exchange_rate" = ?, `
-			args = append(args, *in.ExchangeRate)
-		}
-		set += `"rate_available" = ?`
-		args = append(args, db.Bool(in.RateAvailable), expenseID, tripID)
-		if _, err := tx.ExecContext(ctx, `UPDATE "expenses" SET `+set+`
-			WHERE ("expenses"."id" = ? AND "expenses"."trip_id" = ?)`, args...); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE "expenses" SET
+            "description" = ?, "amount" = ?, "currency" = ?, "amount_base" = ?, "paid_by" = ?,
+            "category" = ?, "date" = ?, "exchange_rate" = ?, "rate_available" = ?, "note" = ?, "receipt" = ?
+            WHERE "id" = ? AND "trip_id" = ?`, in.Description, in.Amount, in.Currency, in.AmountBase, in.PaidBy,
+			in.Category, in.Date, nullableFloat(in.ExchangeRate), db.Bool(in.RateAvailable),
+			nullable(in.Note), nullable(in.Receipt), expenseID, tripID); err != nil {
 			return err
 		}
 		if in.SplitAmong != nil {
@@ -633,4 +626,18 @@ func DeleteComment(ctx context.Context, q db.Querier, tripID, commentID string, 
 		return "", err
 	}
 	return AuthorOK, nil
+}
+
+// ClientWrite returns only the receipt for a retry. The caller already holds the
+// trip write lock and has checked access, including after any exchange-rate fetch.
+func ClientWrite(ctx context.Context, q db.Querier, tripID, key string, payment bool) (id, author string, err error) {
+	query := `SELECT id, coalesce(created_by, '') FROM expenses WHERE trip_id=? AND client_id=?`
+	if payment {
+		query = `SELECT id, coalesce(created_by, '') FROM payments WHERE trip_id=? AND client_id=?`
+	}
+	err = q.QueryRowContext(ctx, query, tripID, key).Scan(&id, &author)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	return
 }
