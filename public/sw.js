@@ -399,6 +399,11 @@ self.addEventListener("message", (event) => {
   );
   event.waitUntil(
     Promise.allSettled([
+      // A page served by the previous worker can finish opening after
+      // activation. Claim it now so its next reads update the saved copy.
+      ...(event.data.reclaim === true && event.source.type === "window"
+        ? [self.clients.claim()]
+        : []),
       ...paths.map((path) => staticFile(new Request(path))),
       warmSnapshot(url, endpoint, account),
     ]),

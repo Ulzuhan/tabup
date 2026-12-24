@@ -19,27 +19,53 @@ export function ServiceWorkerRegistrar({ account }: { account?: string }) {
     const service = navigator.serviceWorker;
     // Activation can win the race with React. The controller at mount
     // might never have seen the navigation or the initial scripts.
-    let last: ServiceWorker | null = null;
-    const warm = () => {
-      const worker = service.controller;
-      if (!mounted || !worker || worker === last || !account || !navigator.onLine) return;
+    // Firefox can finish a navigation with the old controller even
+    // though the registration already points at its replacement.
+    const sent = new WeakSet<ServiceWorker>();
+    const prepare = (worker: ServiceWorker | null) => {
+      if (
+        !mounted ||
+        !worker ||
+        !account ||
+        !navigator.onLine ||
+        worker.state === "redundant" ||
+        sent.has(worker)
+      )
+        return;
       const paths = [
         ...performance.getEntriesByType("resource").map((e) => e.name),
         ...Array.from(document.scripts, (script) => script.src),
-        ...Array.from(document.querySelectorAll<HTMLLinkElement>("link[href]"), (link) => link.href),
+        ...Array.from(
+          document.querySelectorAll<HTMLLinkElement>("link[href]"),
+          (link) => link.href,
+        ),
       ]
         .map((path) => new URL(path, location.href))
         .filter((u) => u.origin === location.origin && u.pathname.startsWith("/assets/"))
         .map((u) => u.pathname);
-      worker.postMessage({ type: "tabup-first-visit", account, paths });
-      last = worker;
+      try {
+        worker.postMessage({
+          type: "tabup-first-visit",
+          account,
+          paths,
+          reclaim: worker !== service.controller,
+        });
+        sent.add(worker);
+      } catch {
+        // A retiring controller must not prevent registration or recovery.
+      }
+    };
+    const active = (registration: ServiceWorkerRegistration) => prepare(registration.active);
+    const warm = () => {
+      prepare(service.controller);
+      if (account && navigator.onLine) void service.ready.then(active).catch(() => {});
     };
     service.addEventListener("controllerchange", warm);
     window.addEventListener("online", warm);
     warm();
     void service
       .register("/sw.js", { scope: "/", updateViaCache: "none" })
-      .then(warm)
+      .then(active)
       .catch(() => {});
     return () => {
       mounted = false;

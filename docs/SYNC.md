@@ -112,6 +112,12 @@ while loading the new interface. Wait for a foreground refresh on an unchanged
 group, disconnect and reload. Confirm that the group opens, then update the
 worker, stop the server and reload again. Both views should retain the entries.
 
+In Firefox, check for a navigation that starts with the previous controller and
+finishes with a different active worker. On an authenticated first visit the
+page also contacts the active worker. It can then claim the page and fill any
+gaps in its local copy. Repeat with a queued expense and verify that the first
+offline reload shows the original entry and the confirmed expense exactly once.
+
 Keep the full SQLite database, including `app_settings`, and receipt
 files together. If a rollback to 0.13.0 is required, suspend writes while validating
 the old client and recovering pending entries. That version can read the data but
