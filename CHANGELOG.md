@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-24 — 0.11.0 · Groups and balances by currency
+
+- Find your own and shared groups with search and filters. Pin a group,
+  choose a cover or archive it for yourself without changing anyone else's view.
+- See what you owe and what others owe you in each currency. Filtering or
+  archiving groups keeps your totals intact. Hide amounts on a shared screen.
+- Review recent activity, add an expense or record a payment from the
+  group panel. Open the full ledger for the complete history.
+- Pause and resume private fixed costs. Keep pending changes with their
+  account when a device reconnects.
+- Use the new views in English, Spanish, French and German on phones and
+  desktops. Existing groups, receipts, expenses and payments keep their
+  current format.
+
 ## 2026-12-23 — 0.10.0 · Balances and partial payments
 
 - Preview every share down to the last cent. Show how much each person
