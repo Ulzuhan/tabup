@@ -86,7 +86,16 @@ func DeleteAccount(ctx context.Context, sqlDB *sql.DB, userID string) (AccountDe
 	}
 	wasAdmin := role == "admin"
 
-	if _, err := sqlDB.ExecContext(ctx, `DELETE FROM "users" WHERE "users"."id" = ?`, userID); err != nil {
+	if err := db.InTx(ctx, sqlDB, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key IN (SELECT 'tabup.pause.v1.'||id FROM recurring WHERE user_id=?)`, userID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key GLOB ?`, readerPrefix(userID)+"*"); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM "users" WHERE "users"."id" = ?`, userID)
+		return err
+	}); err != nil {
 		return out, err
 	}
 
@@ -125,6 +134,7 @@ type RecurringItem struct {
 	Category    string  `json:"category"`
 	StartedAt   int64   `json:"startedAt"`
 	EndedAt     *int64  `json:"endedAt"`
+	PausedAt    *int64  `json:"pausedAt,omitempty"`
 	Note        *string `json:"note"`
 }
 
@@ -132,7 +142,8 @@ type RecurringItem struct {
 // first, then by what they cost.
 func ListRecurring(ctx context.Context, q db.Querier, userID string) ([]RecurringItem, error) {
 	rows, err := q.QueryContext(ctx, `SELECT "id", "name", "amount", "currency", "amount_base", "period",
-			"charge_day", "charge_month", "category", "started_at", "ended_at", "note"
+			"charge_day", "charge_month", "category", "started_at", "ended_at", "note",
+         (SELECT CAST(value AS INTEGER) FROM app_settings WHERE key='tabup.pause.v1.'||recurring.id)
 		FROM "recurring" WHERE "recurring"."user_id" = ?`, userID)
 	if err != nil {
 		return nil, err
@@ -143,7 +154,7 @@ func ListRecurring(ctx context.Context, q db.Querier, userID string) ([]Recurrin
 		var month, ended sql.NullInt64
 		var note sql.NullString
 		if err := rows.Scan(&r.ID, &r.Name, &r.Amount, &r.Currency, &r.AmountBase, &r.Period, &r.ChargeDay,
-			&month, &r.Category, &r.StartedAt, &ended, &note); err != nil {
+			&month, &r.Category, &r.StartedAt, &ended, &note, &r.PausedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}

@@ -154,15 +154,19 @@ async function recordFailure(write: PendingWrite, error: string): Promise<void> 
 
 // ── Change notification ──────────────────────────────────────────────
 
-const listeners = new Set<() => void>();
+// Whichever view wins the flush lock, all mounted consumers need to refresh
+// the affected ledger(s) once the server has acknowledged their writes.
+type Delivery = { userId: string; trips: ReadonlySet<string> };
+type QueueListener = (delivery?: Delivery) => void;
+const listeners = new Set<QueueListener>();
 
-export function subscribeToQueue(listener: () => void): () => void {
+export function subscribeToQueue(listener: QueueListener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-function notify() {
-  for (const listener of listeners) listener();
+function notify(delivery?: Delivery) {
+  for (const listener of listeners) listener(delivery);
 }
 
 // ── Flushing ─────────────────────────────────────────────────────────
@@ -211,6 +215,7 @@ export async function flushQueue(
   }
 
   flushing = true;
+  const trips = new Set<string>();
   let sent = 0;
   let failed = 0;
   let dropped = 0;
@@ -230,6 +235,7 @@ export async function flushQueue(
         if (res.ok) {
           if (!hasReceipt(await res.json())) throw new Error("Missing receipt");
           await remove(write.clientId);
+          trips.add(write.tripId);
           sent++;
         } else if (res.status >= 400 && res.status < 500 && !RETRYABLE.has(res.status)) {
           const data = await res.json().catch(() => ({}));
@@ -256,7 +262,7 @@ export async function flushQueue(
     }
   } finally {
     flushing = false;
-    notify();
+    notify(sent > 0 ? { userId, trips } : undefined);
   }
 
   return { sent, failed, dropped };

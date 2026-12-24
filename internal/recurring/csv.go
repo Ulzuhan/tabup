@@ -42,6 +42,14 @@ func csvDay(ms *float64) (string, error) {
 func CSV(items []Item, now int64) (string, error) {
 	header := []string{"Name", "Amount", "Currency", "Period", "Per month (EUR)", "Per year (EUR)",
 		"Category", "Started", "Ended", "Next charge", "Note"}
+	hasPauses := false
+	for _, it := range items {
+		if it.PausedAt != nil {
+			hasPauses = true
+			header = append(header, "Paused")
+			break
+		}
+	}
 	for i, h := range header {
 		header[i] = safe(h)
 	}
@@ -50,7 +58,7 @@ func CSV(items []Item, now int64) (string, error) {
 	active := 0
 	var monthly float64
 	for _, it := range items {
-		if it.EndedAt == nil {
+		if it.EndedAt == nil && it.PausedAt == nil {
 			active++
 			monthly += MonthlyEquivalent(it.AmountBase, it.Period)
 		}
@@ -78,7 +86,7 @@ func CSV(items []Item, now int64) (string, error) {
 		if it.Note != nil {
 			note = *it.Note
 		}
-		lines = append(lines, strings.Join([]string{
+		row := []string{
 			safe(it.Name),
 			num(it.Amount),
 			safe(it.Currency),
@@ -90,7 +98,15 @@ func CSV(items []Item, now int64) (string, error) {
 			safe(endedDay),
 			safe(nextDay),
 			safe(note),
-		}, ","))
+		}
+		if hasPauses {
+			pausedDay, err := csvDay(it.PausedAt)
+			if err != nil {
+				return "", err
+			}
+			row = append(row, safe(pausedDay))
+		}
+		lines = append(lines, strings.Join(row, ","))
 	}
 	lines = append(lines,
 		"",

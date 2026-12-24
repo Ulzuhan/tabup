@@ -184,6 +184,7 @@ func (s *Server) exportTrip(w http.ResponseWriter, r *http.Request) {
 // ─── GET /api/account/export ──────────────────────────────────────────
 
 type accountExportTrip struct {
+	Preferences *store.GroupPreferences `json:"preferences,omitempty"`
 	store.Trip
 	Activity []store.ActivityEntry `json:"activity"`
 }
@@ -242,7 +243,11 @@ func (s *Server) exportAccount(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			out.Trips = append(out.Trips, accountExportTrip{Trip: *trip, Activity: activity})
+			pref, err := store.GroupPreference(ctx, s.db, user.ID, t.ID)
+			if err != nil {
+				return err
+			}
+			out.Trips = append(out.Trips, accountExportTrip{Trip: *trip, Activity: activity, Preferences: pref})
 		}
 		if out.Recurring, err = store.ListRecurring(ctx, s.db, user.ID); err != nil {
 			return err

@@ -393,6 +393,9 @@ func RemoveMembers(ctx context.Context, sqlDB *sql.DB, tripID string, memberIDs 
 					tripID, r.userID.String); err != nil {
 					return err
 				}
+				if _, err := tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key = ?`, readerPrefix(r.userID.String)+tripID); err != nil {
+					return err
+				}
 				result.Released++
 				continue
 			}

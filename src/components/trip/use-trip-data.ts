@@ -20,7 +20,7 @@ import type { TripData } from "./types";
  * expense typed with no signal moves the figures straight away; showing the expense but
  * leaving the balances behind would be worse than not showing it at all.
  */
-export function useTripData(id: string, filters: ExpenseFilters) {
+export function useTripData(id: string, filters: ExpenseFilters, expectedAccount?: string) {
   const t = useT();
 
   const [trip, setTrip] = useState<TripData | null>(null);
@@ -41,6 +41,12 @@ export function useTripData(id: string, filters: ExpenseFilters) {
       }
       const data: TripData = await res.json();
       if (current !== request.current) return;
+      // A shared device may still hold a snapshot made by another group member.
+      if (expectedAccount && data.youAccount !== expectedAccount) {
+        setError(t("trip.notFound"));
+        setTrip(null);
+        return;
+      }
       setError(null);
       setTrip(data);
       // The service worker sets this when it served a cached copy because the network
@@ -50,7 +56,7 @@ export function useTripData(id: string, filters: ExpenseFilters) {
     } catch {
       if (current === request.current) setError(t("trip.notFound"));
     }
-  }, [id, t]);
+  }, [id, t, expectedAccount]);
 
   // Wrapped in a promise callback so nothing updates state during the render pass:
   // every setState inside loadTrip runs after the fetch has resolved.

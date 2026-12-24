@@ -56,11 +56,8 @@ export function usePendingWrites(
 
   const attemptFlush = useCallback(async () => {
     if (!userId) return;
-    const { sent, dropped } = await flushQueue(userId);
+    const { dropped } = await flushQueue(userId);
     await refresh();
-    // Only refetch when something actually landed; otherwise this would hammer the
-    // server every time the browser flaps between networks.
-    if (sent > 0) delivered.current();
     // A write the server refused outright is gone, and it was somebody's money. It used
     // to disappear into a console warning; whoever typed it deserves to hear about it.
     if (dropped > 0) toast.error(t("offline.dropped", { count: dropped }));
@@ -74,8 +71,9 @@ export function usePendingWrites(
     // closed before the connection returned.
     Promise.resolve().then(attemptFlush);
 
-    const unsubscribe = subscribeToQueue(() => {
+    const unsubscribe = subscribeToQueue((delivery) => {
       Promise.resolve().then(refresh);
+      if (delivery && delivery.userId === userId && delivery.trips.has(tripId)) delivered.current();
     });
     const onOnline = () => attemptFlush();
     window.addEventListener("online", onOnline);
@@ -83,7 +81,7 @@ export function usePendingWrites(
       unsubscribe();
       window.removeEventListener("online", onOnline);
     };
-  }, [refresh, attemptFlush]);
+  }, [refresh, attemptFlush, tripId, userId]);
 
   return {
     pending: useMemo(() => pending.filter(w => !!userId && w.userId === userId && w.tripId === tripId),

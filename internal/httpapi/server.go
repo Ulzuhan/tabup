@@ -100,6 +100,8 @@ func (s *Server) routes() {
 	h("/api/auth/me", methods{"GET": s.me, "PATCH": s.updateMe, "DELETE": s.deleteMe})
 
 	// ── Trips (stub_trips.go) ──────────────────────────────────────────────
+	h("/api/groups", methods{"GET": s.groups})
+	h("/api/trips/{id}/preferences", methods{"PATCH": s.groupPreferences})
 	h("/api/trips", methods{"GET": s.listTrips, "POST": s.createTrip})
 	h("/api/trips/{id}", methods{"GET": s.getTrip, "PATCH": s.updateTrip, "DELETE": s.deleteTrip})
 	h("/api/trips/{id}/expense", methods{"POST": s.addExpense, "PATCH": s.updateExpense, "DELETE": s.deleteExpense})
@@ -119,6 +121,7 @@ func (s *Server) routes() {
 	h("/api/trips/{id}/receipt", methods{"POST": s.uploadReceipt, "GET": s.getReceipt})
 	h("/api/recurring", methods{"GET": s.listRecurring, "POST": s.addRecurring,
 		"PATCH": s.updateRecurring, "DELETE": s.deleteRecurring})
+	h("/api/recurring/{id}/pause", methods{"PATCH": s.pauseRecurring})
 	h("/api/recurring/export", methods{"GET": s.exportRecurring})
 
 	// ── Identity (stub_identity.go) ────────────────────────────────────────
