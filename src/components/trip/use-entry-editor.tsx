@@ -3,14 +3,16 @@ import { toast } from "sonner";
 import type { Expense } from "@/lib/types";
 import { ExpenseDialog, type ExpenseStart } from "@/components/trip/expense-dialog";
 import {
-  enqueue,
+  announce,
   hasReceipt,
-  needsRateReview,
+  mayReview,
+  type PendingWrite,
   newClientId,
-  remove,
+  submitCreation,
   writeHeaders,
 } from "@/lib/write-queue";
 import { useServerError, useT } from "@/i18n/provider";
+import { mergePending } from "@/lib/use-pending";
 import { afterDay } from "./ledger/model";
 import type { useTripData } from "./use-trip-data";
 
@@ -24,18 +26,20 @@ export function useEntryEditor(
   onSaved?: () => void,
   actions?: { remove: (e: Expense) => Promise<boolean>; saved: (id?: string) => void },
 ) {
-  const { trip, view, pending, loadTrip, refreshPending } = data;
+  const { trip, view, loadTrip, refreshPending } = data;
   const t = useT();
   const serverError = useServerError();
 
   const sending = useRef(false);
   const intent = useRef("");
+  const original = useRef<PendingWrite | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [expense, setExpense] = useState<ExpenseStart | null>(null);
-  function startExpense(options: Omit<ExpenseStart, "version">, clientId = "") {
+  function startExpense(options: Omit<ExpenseStart, "version">, row?: PendingWrite) {
     if (!trip || sending.current) return;
     toast.dismiss();
-    intent.current = clientId;
+    original.current = row;
+    intent.current = row?.clientId ?? "";
     if (!history.state?.tabupEntry) history.pushState({ ...history.state, tabupEntry: true }, "");
     setExpense({ ...options, version: trip.version });
   }
@@ -48,11 +52,13 @@ export function useEntryEditor(
     }
     if (saved) actions?.saved(saved);
   }
-  const toReview = pending.find(needsRateReview);
-  const reviewPending = () => {
-    if (!toReview || toReview.kind !== "expense" || !trip || sending.current) return;
-    const queued = view?.expenses.find((e) => e.clientId === toReview.clientId);
-    if (queued) startExpense({ original: queued }, toReview.clientId);
+  const reviewPending = (row: PendingWrite) => {
+    if (row.kind !== "expense" || !trip || trip.closedAt || !mayReview(row) || sending.current)
+      return;
+    // A conflicted draft is deliberately absent from the live balances.
+    const source = { ...row, review: false, lastError: undefined };
+    const queued = mergePending(trip, [source]).expenses.find((e) => e.clientId === row.clientId);
+    if (queued) startExpense({ original: queued, recovered: true }, row);
   };
 
   const saveEntry = async (body: Record<string, unknown>, editing = false): Promise<boolean> => {
@@ -63,7 +69,7 @@ export function useEntryEditor(
     // acknowledged, even if the server committed just before a disconnect.
     const clientId = (intent.current ||= newClientId());
     const userId = trip.youAccount ?? undefined;
-    const reviewing = toReview?.clientId === clientId;
+    const reviewing = original.current;
     let queued = false;
     let receiptId: string | undefined;
     try {
@@ -71,50 +77,55 @@ export function useEntryEditor(
         toast.error(t("ledger.reviewOnline"));
         return false;
       }
-      try {
-        const res = await fetch(`/api/trips/${id}/expense`, {
-          method: editing ? "PATCH" : "POST",
-          headers: writeHeaders(userId),
-          body: JSON.stringify({ ...body, clientId: editing ? undefined : clientId }),
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok && (res.status < 500 || data?.code)) {
-          toast.error(serverError(data, "expense.saveFailed"));
-          if (editing && res.status === 409) await loadTrip();
-          return false;
-        }
-        if (!res.ok || !hasReceipt(data)) throw new Error("No write confirmation");
-        receiptId = (data as { id: string }).id;
-      } catch {
-        // Never replay a stale edit or attribute an anonymous write to
-        // whichever account happens to use this device later.
-        if (editing || !userId) {
-          toast.error(t("common.serverUnreachable"));
-          return false;
-        }
-        try {
-          await enqueue({
-            clientId,
-            userId,
-            tripId: id,
-            kind: "expense",
-            body,
-            createdAt: Date.now(),
-          });
-          queued = true;
-        } catch {
-          toast.error(t("ledger.notQueued"));
-          return false;
-        }
+      if (!userId || ((editing || reviewing) && (!navigator.onLine || data.stale))) {
+        toast.error(t("ledger.reviewOnline"));
+        return false;
       }
-
+      try {
+        if (editing) {
+          const res = await fetch(`/api/trips/${id}/expense`, {
+            method: "PATCH",
+            headers: writeHeaders(userId),
+            body: JSON.stringify(body),
+          });
+          const reply = await res.json().catch(() => null);
+          if (!res.ok) {
+            toast.error(serverError(reply, "expense.saveFailed"));
+            await loadTrip();
+            return false;
+          }
+          if (!hasReceipt(reply)) throw Error("No write confirmation");
+          receiptId = reply.id;
+          announce(userId, id);
+        } else {
+          const result = await submitCreation(
+            {
+              clientId,
+              userId,
+              tripId: id,
+              kind: "expense",
+              body,
+              createdAt: reviewing?.createdAt ?? Date.now(),
+            },
+            reviewing,
+          );
+          if (result.error) {
+            toast.error(serverError(result.reply, "expense.saveFailed"));
+            if (result.status === 409) await loadTrip();
+            return false;
+          }
+          queued = !!result.queued;
+          receiptId = result.id;
+        }
+      } catch {
+        toast.error(t(editing ? "common.serverUnreachable" : "ledger.notQueued"));
+        if (navigator.onLine) await loadTrip();
+        return false;
+      }
       intent.current = "";
       closeExpense(receiptId ?? `pending-${clientId}`);
       if (queued) await refreshPending();
-      else {
-        await loadTrip();
-        if (reviewing) await remove(clientId).catch(() => toast.error(t("common.somethingWrong")));
-      }
+      else await loadTrip();
       onSaved?.();
       toast.success(
         queued ? t("offline.queued") : editing ? t("expense.updated") : t("expense.added"),
@@ -179,7 +190,6 @@ export function useEntryEditor(
     startExpense,
     openEditExpense,
     duplicateExpense,
-    toReview,
     reviewPending,
   };
 }

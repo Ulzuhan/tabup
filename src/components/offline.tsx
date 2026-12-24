@@ -10,15 +10,39 @@ import { useT } from "@/i18n/provider";
  * Registration is deliberately not done in a layout effect on every page: it only has
  * to happen once, and doing it after load keeps it off the critical path.
  */
-export function ServiceWorkerRegistrar() {
+export function ServiceWorkerRegistrar({ account }: { account?: string }) {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     // updateViaCache: none so a new worker is picked up on the next visit rather than
     // being served from the HTTP cache for a day.
-    navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(() => {
-      // A failed registration costs offline support, nothing else. The app works.
-    });
-  }, []);
+    let mounted = true;
+    const service = navigator.serviceWorker;
+    // A new controller has a new cache. Refresh this page once on
+    // first install and on upgrades, even if a previous worker served it.
+    let last = service.controller;
+    const warm = () => {
+      const worker = service.controller;
+      if (!mounted || !worker || worker === last || !account || !navigator.onLine) return;
+      const paths = performance
+        .getEntriesByType("resource")
+        .map((e) => new URL(e.name))
+        .filter((u) => u.origin === location.origin && u.pathname.startsWith("/assets/"))
+        .map((u) => u.pathname);
+      worker.postMessage({ type: "tabup-first-visit", account, paths });
+      last = worker;
+    };
+    service.addEventListener("controllerchange", warm);
+    window.addEventListener("online", warm);
+    void service
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
+      .then(warm)
+      .catch(() => {});
+    return () => {
+      mounted = false;
+      service.removeEventListener("controllerchange", warm);
+      window.removeEventListener("online", warm);
+    };
+  }, [account]);
 
   return null;
 }
@@ -44,7 +68,7 @@ export function useOnline(): boolean {
   return useSyncExternalStore(
     subscribeToConnection,
     () => navigator.onLine,
-    () => true
+    () => true,
   );
 }
 
@@ -65,9 +89,7 @@ export function OfflineBanner({ stale }: { stale?: boolean }) {
       className="mb-4 flex items-center gap-2.5 rounded-xl border border-warning/25 bg-warning/10 px-4 py-2.5 text-sm text-warning"
     >
       <CloudOff className="size-4 shrink-0" />
-      <span>
-        {online ? t("offline.stale") : t("offline.offline")}
-      </span>
+      <span>{online ? t("offline.stale") : t("offline.offline")}</span>
     </div>
   );
 }

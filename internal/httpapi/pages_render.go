@@ -137,6 +137,9 @@ type pageSessionUser struct {
 
 // renderPage writes the document of a page with the given status.
 func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, status int, user *auth.User, v pageView) {
+	if user != nil {
+		w.Header().Set("X-TabUp-Account", user.ID)
+	}
 	lang := pagesLocale(r)
 	v.Lang = lang
 	v.Theme = pagesTheme(r)

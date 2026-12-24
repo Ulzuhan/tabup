@@ -3,9 +3,9 @@
 import { useMemo, useEffect, useState, useRef } from "react";
 import { useSession } from "@/app/session";
 import { useRouter } from "@/app/navigation";
-import Link from "@/components/link";
+import { SyncStatus, GroupUnavailable } from "@/components/sync/status";
 import { toast } from "sonner";
-import { Loader2, TriangleAlert } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type { Expense } from "@/lib/types";
 import { ShareDialog } from "@/components/trip/share-dialog";
 import { ClaimPrompt } from "@/components/trip/claim-prompt";
@@ -17,7 +17,6 @@ import { TripHeader, GroupSelect } from "@/components/trip/trip-header";
 import {
   BalancesCard,
   CategoryBreakdown,
-  PendingBanner,
   TripTotal,
 } from "@/components/trip/overview";
 import { asGroup, bookValue, CurrencyContext } from "@/components/trip/ledger/model";
@@ -32,10 +31,16 @@ import { useSettlementWrites } from "@/components/trip/ledger/use-settlements";
 import "@/components/trip/ledger/style.css";
 import "@/components/trip/ledger/payments.css";
 import { useTripData } from "@/components/trip/use-trip-data";
-import { OfflineBanner } from "@/components/offline";
-import { newClientId, writeHeaders, remove as forgetPending } from "@/lib/write-queue";
+
+import {
+  newClientId,
+  writeHeaders,
+  remove as forgetPending,
+  mayReview,
+  type PendingWrite,
+} from "@/lib/write-queue";
 import { useEntryEditor } from "@/components/trip/use-entry-editor";
-import { stuckCount } from "@/lib/use-pending";
+
 import { useServerError, useT } from "@/i18n/provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -146,13 +151,11 @@ export default function TripPage({ id }: { id: string }) {
   const {
     trip,
     error,
-    stale,
     view,
     categoryBreakdown,
     breakdownTotal,
     pending,
     loadTrip,
-    flushPending,
   } = data;
   const commit = useSettlementWrites(data);
   const panel = useMemo(() => {
@@ -168,7 +171,6 @@ export default function TripPage({ id }: { id: string }) {
     startExpense,
     openEditExpense,
     duplicateExpense,
-    toReview,
     reviewPending,
   } = useEntryEditor(id, data, undefined, {
     remove: (e) => runDelete({ type: "expense", id: e.id, version: trip?.version }),
@@ -182,6 +184,7 @@ export default function TripPage({ id }: { id: string }) {
   /** The expense whose comments are open, if any. */
   const [commenting, setCommenting] = useState<Expense | null>(null);
 
+  const [selection, selectDraft] = useState<string>();
   const [deleting, setDeleting] = useState(false);
 
   async function runDelete(target = confirm): Promise<boolean> {
@@ -190,7 +193,10 @@ export default function TripPage({ id }: { id: string }) {
     setDeleting(true);
     try {
       if (confirm.type === "trip") {
-        const res = await fetch(`/api/trips/${id}`, { method: "DELETE" });
+        const res = await fetch(`/api/trips/${id}`, {
+          method: "DELETE",
+          headers: writeHeaders(trip?.youAccount),
+        });
         if (res.ok) {
           router.push("/");
           return true;
@@ -258,41 +264,41 @@ export default function TripPage({ id }: { id: string }) {
     return false;
   }
 
-  if (error && !(trip && stale)) {
-    return (
-      <div className="flex flex-1 items-center justify-center px-4">
-        <div className="text-center">
-          <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-secondary">
-            <TriangleAlert className="size-6 text-muted-foreground" />
-          </div>
-          <h1 className="text-lg font-medium">{t("trip.notFound")}</h1>
-          <p className="mt-1.5 max-w-xs text-sm text-muted-foreground">{t("trip.notFoundHint")}</p>
-          <Button
-            variant="outline"
-            className="mt-6"
-            render={<Link href="/">{t("trip.goHome")}</Link>}
-          />
-        </div>
-      </div>
-    );
-  }
+  if (error) return <GroupUnavailable info={data.sync} entries={pending} />;
 
   if (!trip || !panel) return <TripSkeleton />;
   const closed = !!trip.closedAt;
   const report = page.tab === "payments" && page.step === "report";
-  if (expenseOpen && !closed) return dialogs;
+  if (expenseOpen) return dialogs;
 
   // Everyone in a trip adds expenses; what is not everyone's is changing a figure
   // somebody else entered, and that is decided per row rather than per person.
   const owner = trip.access === "owner";
   const memberById = (mid: string) => trip.members.find((m) => m.id === mid);
-  const review = toReview?.kind === "payment" ? toReview : undefined;
+  const review = pending.find(
+    (w) => w.kind === "payment" && mayReview(w) && (!selection || selection === w.clientId),
+  );
+  const reviewDraft = (row: PendingWrite) => {
+    if (row.kind === "expense") {
+      reviewPending(row);
+      return;
+    }
+    selectDraft(row.clientId);
+    go({ tab: "payments", step: "review" });
+  };
+  const syncProps = {
+    info: data.sync,
+    entries: pending,
+    groups: [trip],
+    review: reviewDraft,
+    awaitingRate: view?.awaitingRate,
+  };
   const session: Session = {
     review,
     discardLocal: async () => {
       if (!review || review.userId !== trip.youAccount || review.tripId !== id) return;
       try {
-        await forgetPending(review.clientId);
+        await forgetPending(review);
         await data.refreshPending();
         go({ tab: "payments" }, true, true);
         toast.success(word("draftGone"));
@@ -337,30 +343,7 @@ export default function TripPage({ id }: { id: string }) {
     <div className="tu-book-page">
       <main>
         <div className="book-banners">
-          {pending.length === 0 && <OfflineBanner stale={stale} />}
-          <PendingBanner
-            count={pending.length}
-            awaitingRate={view?.awaitingRate ?? false}
-            reviewMessage={
-              toReview
-                ? closed
-                  ? word("closedHint")
-                  : review
-                    ? word("checkDraft")
-                    : serverError({ code: toReview.lastError }, "common.somethingWrong")
-                : undefined
-            }
-            onReview={
-              closed
-                ? () => go({ tab: "payments", step: "report" })
-                : review
-                  ? () => go({ tab: "payments", step: "review" })
-                  : reviewPending
-            }
-            stuck={stuckCount(pending)}
-            onFlush={() => flushPending()}
-          />
-
+          <SyncStatus {...syncProps} />
           {/* Asked once, near the top, because until it is answered every figure below is a
           list of other people's names rather than what you owe. */}
           {!closed && trip.you === null && (
@@ -381,6 +364,7 @@ export default function TripPage({ id }: { id: string }) {
                 ) : (
                   <>
                     <TripHeader
+                      sync={<SyncStatus {...syncProps} placement="cover" />}
                       onManage={() => setManageOpen(true)}
                       onShare={() => setShareOpen(true)}
                       onDelete={() => setConfirm({ type: "trip", id })}

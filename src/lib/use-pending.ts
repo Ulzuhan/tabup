@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
+
 import type { Expense, Payment, Trip } from "@/lib/types";
-import { useT } from "@/i18n/provider";
+
 import { calculateBalances, calculateSettlements, expenseTotal } from "@/lib/balances";
 import {
-  flushQueue, needsRateReview,
-  pendingFor,
-  STUCK_AFTER,
+  flushQueue,
+  needsReview,
+  allPending,
   subscribeToQueue,
   type PendingWrite,
 } from "@/lib/write-queue";
@@ -19,82 +19,85 @@ export interface PendingExpense extends Expense {
   clientId: string;
 }
 
-/**
- * Queued writes for a trip, kept in step with the queue itself.
- *
- * Also flushes on mount and whenever the connection comes back, which is the moment
- * that matters: walking back into wifi should quietly deliver everything typed on the
- * mountain, with no button to press.
- */
-export function usePendingWrites(
-  tripId: string,
-  /**
-   * Whose queue this is. Undefined while the trip is still loading, and then nothing is
-   * sent — a write belongs to the account that made it, and replaying somebody else's
-   * under the session that happens to be signed in now is how one gets destroyed.
-   */
-  userId: string | undefined,
-  onDelivered: () => void
-) {
-  const [pending, setPending] = useState<PendingWrite[]>([]);
-  const t = useT();
-
-  // The callback is held in a ref updated from an effect, never during render: callers
-  // pass a fresh closure each time, and depending on it directly would resubscribe and
-  // re-flush on every single render.
-  const delivered = useRef(onDelivered);
-  useEffect(() => {
-    delivered.current = onDelivered;
-  }, [onDelivered]);
-
-  const refreshNumber = useRef(0);
+/** Only read rows belonging to the signed-in account, even when the
+ * group was removed and no longer has a server-side representation. */
+export function usePendingWrites(userId?: string, tripId?: string) {
+  const [entries, setEntries] = useState<PendingWrite[]>([]);
+  const [storageError, setStorageError] = useState(false);
+  const seq = useRef(0);
   const refresh = useCallback(async () => {
-    const current = ++refreshNumber.current;
-    const entries = userId ? await pendingFor(tripId, userId) : [];
-    if (current === refreshNumber.current) setPending(entries);
-  }, [tripId, userId]);
-
-  const attemptFlush = useCallback(async () => {
-    if (!userId) return;
-    const { dropped } = await flushQueue(userId);
-    await refresh();
-    // A write the server refused outright is gone, and it was somebody's money. It used
-    // to disappear into a console warning; whoever typed it deserves to hear about it.
-    if (dropped > 0) toast.error(t("offline.dropped", { count: dropped }));
-  }, [refresh, t, userId]);
-
+    const next = ++seq.current;
+    const pending = await allPending(userId).catch(() => null);
+    if (next !== seq.current) return;
+    setStorageError(pending === null);
+    if (pending) setEntries(pending);
+  }, [userId]);
+  const cancel = useCallback(() => {
+    seq.current++;
+  }, []);
+  const flush = useCallback(
+    async (manual = true) => {
+      await flushQueue(userId, manual);
+      await refresh();
+    },
+    [refresh, userId],
+  );
   useEffect(() => {
-    // Deferred so no state is set during the render pass; both of these resolve after
-    // IndexedDB answers anyway.
-    Promise.resolve().then(refresh);
-    // Flush on mount too: the queue may be left over from a previous session that was
-    // closed before the connection returned.
-    Promise.resolve().then(attemptFlush);
-
-    const unsubscribe = subscribeToQueue((delivery) => {
-      Promise.resolve().then(refresh);
-      if (delivery && delivery.userId === userId && delivery.trips.has(tripId)) delivered.current();
-    });
-    const onOnline = () => attemptFlush();
-    window.addEventListener("online", onOnline);
-    return () => {
-      unsubscribe();
-      window.removeEventListener("online", onOnline);
+    if (!userId) return;
+    let mounted = true;
+    const unsubscribe = subscribeToQueue(() => void refresh());
+    const passive = () => {
+      if (!document.hidden && navigator.onLine) void flush(false);
     };
-  }, [refresh, attemptFlush, tripId, userId]);
-
-  return {
-    pending: useMemo(() => pending.filter(w => !!userId && w.userId === userId && w.tripId === tripId),
-      [pending, userId, tripId]),
-    refresh, flush: attemptFlush,
-  };
+    const reconnect = () => {
+      void flush(false);
+    };
+    void Promise.resolve().then(async () => {
+      if (!mounted) return;
+      await refresh();
+      if (mounted) reconnect();
+    });
+    window.addEventListener("online", reconnect);
+    window.addEventListener("focus", passive);
+    document.addEventListener("visibilitychange", passive);
+    return () => {
+      mounted = false;
+      cancel();
+      unsubscribe();
+      window.removeEventListener("online", reconnect);
+      window.removeEventListener("focus", passive);
+      document.removeEventListener("visibilitychange", passive);
+    };
+  }, [refresh, flush, userId, cancel]);
+  // A failed retry must not need a second offline → online transition.
+  // No timer runs with an empty queue or only human decisions left.
+  useEffect(() => {
+    if (!userId) return;
+    const next = entries
+      .filter((w) => w.userId === userId && !needsReview(w))
+      .reduce((when, w) => Math.min(when, Math.max(w.lease?.until ?? 0, w.nextTry ?? 0)), Infinity);
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(
+      () => {
+        if (navigator.onLine && !document.hidden) void flush(false);
+      },
+      Math.max(5500, Math.min(next - Date.now() + 100, 120000)),
+    );
+    return () => clearTimeout(timer);
+  }, [entries, userId, flush]);
+  const pending = useMemo(
+    () =>
+      entries.filter((w) => !!userId && w.userId === userId && (!tripId || w.tripId === tripId)),
+    [entries, userId, tripId],
+  );
+  return { pending, refresh, flush, storageError };
 }
 
 // The original response can be lost after commit. If a refresh has
 // already returned a receipt, the queue must not add the same row again.
 export function mergePending(trip: Trip, pending: PendingWrite[]) {
-  const expenseKeys = new Set(trip.expenses.map(e => e.clientId));
-  const paymentKeys = new Set(trip.payments.map(p => p.clientId));
+  const expenseKeys = new Set(trip.expenses.map((e) => e.clientId));
+  const paymentKeys = new Set(trip.payments.map((p) => p.clientId));
   const pendingExpenses: PendingExpense[] = [];
   const pendingPayments: Payment[] = [];
   let awaitingRate = false;
@@ -102,16 +105,20 @@ export function mergePending(trip: Trip, pending: PendingWrite[]) {
     if ((write.kind === "expense" ? expenseKeys : paymentKeys).has(write.clientId)) continue;
     // Once a reviewed amount is challenged by the server, keep its
     // draft on the device but show the current ledger, without that amount.
-    if(write.kind==="payment" && needsRateReview(write)) continue;
+    if (needsReview(write)) continue;
     const body = write.body;
     const currency = String(body.currency ?? trip.currency);
     const foreign = currency !== trip.currency;
     const amount = Number(body.amount) || 0;
     const common = {
       id: `pending-${write.clientId}`,
-      clientId: write.clientId, pending: true as const,
-      amount, currency, awaitingRate: foreign,
-      amountBase: foreign ? 0 : amount, rateAvailable: !foreign,
+      clientId: write.clientId,
+      pending: true as const,
+      amount,
+      currency,
+      awaitingRate: foreign,
+      amountBase: foreign ? 0 : amount,
+      rateAvailable: !foreign,
       date: Number(body.date ?? write.createdAt),
       note: body.note as string | undefined,
     };
@@ -129,30 +136,28 @@ export function mergePending(trip: Trip, pending: PendingWrite[]) {
       });
     } else {
       pendingPayments.push({
-        ...common, method:body.method as Payment["method"], from: String(body.from ?? ""), to: String(body.to ?? ""),
+        ...common,
+        method: body.method as Payment["method"],
+        from: String(body.from ?? ""),
+        to: String(body.to ?? ""),
       });
     }
   }
   const expenses = [...trip.expenses, ...pendingExpenses];
   const payments = [...trip.payments, ...pendingPayments];
   const priced = {
-    ...trip, expenses: expenses.filter(e => !e.awaitingRate),
-    payments: payments.filter(p => !p.awaitingRate),
+    ...trip,
+    expenses: expenses.filter((e) => !e.awaitingRate),
+    payments: payments.filter((p) => !p.awaitingRate),
   };
   const balances = calculateBalances(priced);
   return {
-    expenses, payments, awaitingRate, pricedExpenses: priced.expenses,
-    totalExpenses: expenseTotal(priced.expenses), balances,
+    expenses,
+    payments,
+    awaitingRate,
+    pricedExpenses: priced.expenses,
+    totalExpenses: expenseTotal(priced.expenses),
+    balances,
     settlements: calculateSettlements(priced, balances),
   };
-}
-
-/**
- * How many of these have tried and failed rather than simply waited.
- *
- * The difference matters on screen: one is "there is no signal yet", the other is "this
- * is not going through and somebody should look".
- */
-export function stuckCount(pending: PendingWrite[]): number {
-  return pending.filter((w) => w.attempts >= STUCK_AFTER).length;
 }

@@ -101,10 +101,12 @@ const coverIcons = { trip: Plane, home: House, couple: Heart, other: UsersRound 
     members: UsersRound,
   };
 export function TripHeader({
+  sync,
   onManage,
   onShare,
   onDelete,
 }: {
+  sync?: React.ReactNode;
   onManage: () => void;
   onShare: () => void;
   onDelete: () => void;
@@ -171,6 +173,7 @@ export function TripHeader({
           </div>
         </div>
         <div className="ledger-tools">
+          {sync}
           <button
             className="icon-only"
             onClick={onShare}

@@ -1,3 +1,5 @@
+import { ExpenseConflict } from "./ledger/reconcile";
+import { useSyncText } from "@/components/sync/words";
 import { useState, useEffect, useEffectEvent, useRef, useLayoutEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -320,6 +322,7 @@ function SplitEditor({ g, me, ledger, d, set, ev, tried }: SplitProps) {
 export interface ExpenseStart {
   original?: Expense;
   editing?: boolean;
+  recovered?: boolean;
   focus?: "split" | "receipt";
   version: number;
 }
@@ -339,7 +342,12 @@ export function ExpenseDialog({ trip, view, start, sheet, onClose, onSubmit, onR
   const g = useMemo(() => asGroup(trip, view), [trip, view]);
   const ledger = useMemo(() => bookValue(g), [g]);
   const me = trip.you ?? "";
-  const [item] = useState(() => (start.original ? asItem(trip.id, start.original) : undefined));
+  const say = useSyncText();
+  const [basis, setBasis] = useState({ original: start.original, version: start.version });
+  const item = useMemo(
+    () => (basis.original ? asItem(trip.id, basis.original) : undefined),
+    [basis.original, trip.id],
+  );
   const [d, update] = useState(() => draft(g, me || g.people[0]?.id || "", lang, item));
   const [busy, saving] = useState(false),
     [loading, reading] = useState(false),
@@ -353,15 +361,14 @@ export function ExpenseDialog({ trip, view, start, sheet, onClose, onSubmit, onR
     true,
     { currency: d.currency, amount: d.amount, date: d.day },
     g.currency,
-    start.editing ? start.original : undefined,
+    start.editing ? basis.original : undefined,
   );
   const ev = evaluate(d, conversion.baseAmount ? toCents(conversion.baseAmount) : 0);
   const { price, valid, validPrice, validDay } = ev;
-  const stale =
-    trip.version !== start.version &&
-    (!!start.editing ||
-      !g.people.some((p) => p.id === d.who) ||
-      d.ids.some((id) => !g.people.some((p) => p.id === id)));
+  const removed =
+    (!!d.who && !g.people.some((p) => p.id === d.who)) ||
+    d.ids.some((id) => !g.people.some((p) => p.id === id));
+  const stale = !!trip.closedAt || removed || (!!start.editing && trip.version !== basis.version);
   const disabled = busy || loading || stale;
   const shell = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLDivElement>(null);
@@ -461,7 +468,7 @@ export function ExpenseDialog({ trip, view, start, sheet, onClose, onSubmit, onR
         data,
         !!start.editing,
         conversion.expectedBase,
-        start.version,
+        basis.version,
         categoryName(d.cat),
       );
       if (await onSubmit(body, !!start.editing)) return;
@@ -526,12 +533,30 @@ export function ExpenseDialog({ trip, view, start, sheet, onClose, onSubmit, onR
               </button>
             )}
           </div>
-          {stale && (
-            <p className="alert card" role="alert">
-              {t("conflict")}
-            </p>
+          {stale ? (
+            <ExpenseConflict
+              key={trip.version}
+              trip={trip}
+              editing={start.editing}
+              g={g}
+              mine={d}
+              busy={busy || loading}
+              apply={(next, latest) => {
+                setBasis({ original: latest ?? basis.original, version: trip.version });
+                set(next);
+                expand(!!next.note);
+                validate(false);
+                requestAnimationFrame(() => heading.current?.focus());
+              }}
+            />
+          ) : (
+            start.recovered && (
+              <p className="card hint" role="status">
+                {say("reviewCopy")} · {say("withheld")}
+              </p>
+            )
           )}
-          <fieldset className="columns editor-columns" disabled={busy}>
+          <fieldset className="columns editor-columns" disabled={busy || stale}>
             <section className="card general" id="general" tabIndex={-1} aria-label={t("general")}>
               <div className="money-block">
                 <label htmlFor="amount" className="control-label">

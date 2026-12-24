@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Loader2, RefreshCw } from "lucide-react";
+import { SyncStatus } from "@/components/sync/status";
+import { Archive, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { ErrorBoundary } from "@/app/error-page";
 import { useSession } from "@/app/session";
@@ -58,7 +59,7 @@ function Groups({ user }: { user: SessionUser }) {
   const t = useT(),
     lang = useLang(),
     messages = useMessages();
-  const { data, status, saving, pending, reload, save, more, loadMore } =
+  const { data, status, saving, pending, entries, sync, reload, save, more, loadMore } =
     useOverview(user.id);
   const [tab, setTab] = useState(section);
   const archived = tab === "archive";
@@ -267,6 +268,13 @@ function Groups({ user }: { user: SessionUser }) {
                 {visible.length}
               </span>
             )}
+            <SyncStatus
+              info={sync}
+              entries={entries}
+              groups={data?.groups}
+              masked={hidden}
+              placement="heading"
+            />
           </div>
           {!archived && data && (
             <div>
@@ -296,26 +304,7 @@ function Groups({ user }: { user: SessionUser }) {
             {messages("trip.goHome")}
           </a>
         )}
-        {(status === "offline" || status === "failed") && (
-          <div className="status-note" role="alert">
-            {t(
-              status === "offline"
-                ? "offline"
-                : data
-                  ? "refreshFailed"
-                  : "loadFailure",
-            )}
-            <button className="secondary" onClick={() => void reload()}>
-              <RefreshCw size={15} />
-              {t("retry")}
-            </button>
-          </div>
-        )}
-        {hasPending && (
-          <p className="status-note" role="status">
-            {t("unsynced")}
-          </p>
-        )}
+        <SyncStatus info={sync} entries={entries} groups={data?.groups} masked={hidden} />
         {data && (
           <div className="board">
             <section className="collection" ref={list} aria-label={title}>

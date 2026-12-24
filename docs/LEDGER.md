@@ -1,6 +1,6 @@
 # Group ledger
 
-The trip page and the overview drawer use the same React editor and write queue. The entry URL can contain a tab, an expense ID or a participant ID. A draft stays in memory. Browser Back and Escape protect dirty input. A committed expense can be selected directly through the URL.
+The trip page and the overview drawer use the same React editor and write queue. The entry URL can contain a tab, an expense ID or a participant ID. Unsubmitted form data stays in memory. See [group sync and recovery](SYNC.md) for submitted drafts. Browser Back and Escape protect dirty input. A committed expense can be selected directly through the URL.
 
 ## Monetary invariants
 
@@ -79,7 +79,7 @@ the group. The first change to a legacy payment captures its prior state.
 A correction keeps its ID. Voiding removes the active contribution while
 retaining the snapshots in the group history.
 
-Only new payments enter the offline queue. Retries reuse the same key.
+New expenses and payments can enter the offline queue. Retries reuse the same key.
 Conflicts require review or dismissal. A stale version or a changed quote
 must not silently overwrite the latest statement. Catch up on queued
 entries and refresh before attempting a correction, void or closure.

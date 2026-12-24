@@ -1,7 +1,5 @@
 "use client";
 
-import { CloudOff } from "lucide-react";
-import { useOnline } from "@/components/offline";
 import { expenseTotals, paymentDelta } from "@/lib/balances";
 import type { Balance, Member, Expense } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -9,7 +7,6 @@ import { CategoryIcon, categoryTint, useCategoryName } from "@/components/catego
 import { MemberAvatar } from "@/components/member-avatar";
 import { Money, useAmountFormatter } from "@/components/money";
 import { useT, usePlural } from "@/i18n/provider";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
 /**
@@ -20,61 +17,6 @@ import { Card, CardContent } from "@/components/ui/card";
  * writes folded in — so an expense added without a connection moves these figures
  * immediately rather than waiting for a sync to make it real.
  */
-
-/**
- * Writes still sitting in the local queue.
- *
- * Two states, not one. "Waiting for a connection" and "tried several times and is not
- * going through" look identical from the outside and mean completely different things —
- * the first resolves itself on the walk back down, the second wants somebody to look at
- * it. The count of attempts was recorded from the first day and shown nowhere.
- */
-export function PendingBanner({
-  count,
-  awaitingRate,
-  reviewMessage,
-  onReview,
-  stuck,
-  onFlush,
-}: {
-  count: number;
-  awaitingRate: boolean;
-  reviewMessage?: string;
-  onReview: () => void;
-  stuck: number;
-  onFlush: () => void;
-}) {
-  const t = useT();
-  const online = useOnline();
-  if (count === 0) return null;
-
-  return (
-    <div
-      role="status"
-      className="mb-4 flex items-center gap-2.5 rounded-xl border border-warning/25 bg-warning/10 px-4 py-2.5 text-sm text-warning"
-    >
-      <CloudOff className="size-4 shrink-0" />
-      <div className="min-w-0 flex-1">
-        <p className="font-medium">
-          {!online && <>{t("ledger.offline")} · </>}
-          {count === 1 ? t("offline.pendingOne") : t("offline.pendingMany", { count })}
-        </p>
-        <p className="text-xs opacity-80">
-          {reviewMessage || (awaitingRate ? t("ledger.awaiting") :
-            stuck > 0 ? t("offline.pendingStuck") : t("offline.pendingHint"))}
-        </p>
-      </div>
-      {online && <Button
-        size="sm"
-        variant="ghost"
-        className="shrink-0 text-warning hover:text-warning"
-        onClick={reviewMessage ? onReview : onFlush}
-      >
-        {reviewMessage ? t("ledger.review") : t("offline.sendNow")}
-      </Button>}
-    </div>
-  );
-}
 
 /**
  * The band above the tabs.
