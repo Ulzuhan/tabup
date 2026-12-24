@@ -138,6 +138,7 @@ type NewMember struct {
 
 // CreateTripInput is CreateTripInput of src/lib/store.ts.
 type CreateTripInput struct {
+	Cover     string
 	Name      string
 	Kind      string
 	Currency  string
@@ -177,6 +178,11 @@ func CreateTrip(ctx context.Context, sqlDB *sql.DB, in CreateTripInput) (*Trip, 
 			VALUES (?, ?, ?, ?, ?, ?)`, GenerateID(), id, in.OwnerName, ownerEmoji, 0, in.OwnerID); err != nil {
 			return err
 		}
+		if in.Cover != "" {
+			if err := SaveGroupPreferences(ctx, tx, in.OwnerID, id, GroupPreferences{Cover: in.Cover}); err != nil {
+				return err
+			}
+		}
 		for i, m := range in.Members {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO "members"
 				("id", "trip_id", "name", "emoji", "position", "user_id")
@@ -194,16 +200,25 @@ func CreateTrip(ctx context.Context, sqlDB *sql.DB, in CreateTripInput) (*Trip, 
 
 // DeleteTrip is deleteTrip(): members, expenses, splits and payments go with
 // it through ON DELETE CASCADE.
-func DeleteTrip(ctx context.Context, q db.Querier, id string) (bool, error) {
+func DeleteTrip(ctx context.Context, sqlDB *sql.DB, id string) (bool, error) {
 	if !IsValidID(id) {
 		return false, nil
 	}
-	res, err := q.ExecContext(ctx, `DELETE FROM "trips" WHERE "trips"."id" = ?`, id)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	var deleted bool
+	err := db.InTx(ctx, sqlDB, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM "trips" WHERE "trips"."id" = ?`, id)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		deleted = n > 0
+		_, err = tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key GLOB ?`, prefNamespace+"*."+id)
+		return err
+	})
+	return deleted && err == nil, err
 }
 
 // TripMeta is the patch of updateTripMeta(): only the set fields change.

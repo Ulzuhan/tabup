@@ -22,6 +22,7 @@ export interface Recurring {
   category: string;
   startedAt: number;
   endedAt?: number | null;
+  pausedAt?: number | null;
   note?: string | null;
 }
 
@@ -50,9 +51,12 @@ export function yearlyEquivalent(item: Pick<Recurring, "amountBase" | "period">)
 }
 
 /** Whether an item was being paid at a given moment. */
+const stoppedAt = (item: Recurring, at: number) =>
+  (item.endedAt != null && item.endedAt <= at) || (item.pausedAt != null && item.pausedAt <= at);
+
 export function activeAt(item: Recurring, at: number): boolean {
   if (item.startedAt > at) return false;
-  return item.endedAt == null || item.endedAt > at;
+  return !stoppedAt(item, at);
 }
 
 /** Whether it is being paid at any point during a given month. */
@@ -60,7 +64,7 @@ export function activeInMonth(item: Recurring, year: number, month: number): boo
   const first = Date.UTC(year, month, 1);
   const last = Date.UTC(year, month + 1, 1) - 1;
   if (item.startedAt > last) return false;
-  return item.endedAt == null || item.endedAt > first;
+  return !stoppedAt(item, first);
 }
 
 export function monthlyTotal(items: Recurring[], at = Date.now()): number {
@@ -87,7 +91,7 @@ export function byCategory(items: Recurring[], at = Date.now()): [string, number
  * `new Date(2026, 1, 31)` would do.
  */
 export function nextCharge(item: Recurring, from = Date.now()): number | null {
-  if (item.endedAt != null && item.endedAt <= from) return null;
+  if (stoppedAt(item, from)) return null;
 
   const earliest = Math.max(item.startedAt, from);
   const start = new Date(earliest);
@@ -131,7 +135,7 @@ export function nextCharge(item: Recurring, from = Date.now()): number | null {
   }
 
   const time = candidate.getTime();
-  if (item.endedAt != null && time >= item.endedAt) return null;
+  if (stoppedAt(item, time)) return null;
   return time;
 }
 

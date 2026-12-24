@@ -32,6 +32,7 @@ type Item struct {
 	Category    string   `json:"category"`
 	StartedAt   float64  `json:"startedAt"`
 	EndedAt     *float64 `json:"endedAt"`
+	PausedAt    *float64 `json:"pausedAt,omitempty"`
 	Note        *string  `json:"note"`
 }
 
@@ -55,12 +56,17 @@ func YearlyEquivalent(amountBase float64, period string) float64 {
 	return MonthlyEquivalent(amountBase, period) * 12
 }
 
+// A reversible pause stops projected charges. A scheduled end stays intact.
+func stoppedAt(it Item, at int64) bool {
+	return (it.EndedAt != nil && int64(*it.EndedAt) <= at) || (it.PausedAt != nil && int64(*it.PausedAt) <= at)
+}
+
 // ActiveAt is activeAt(): whether it was being paid at a moment.
 func ActiveAt(it Item, at int64) bool {
 	if int64(it.StartedAt) > at {
 		return false
 	}
-	return it.EndedAt == nil || int64(*it.EndedAt) > at
+	return !stoppedAt(it, at)
 }
 
 // ActiveInMonth is activeInMonth() (month 0-based, as Date.UTC takes it).
@@ -70,7 +76,7 @@ func ActiveInMonth(it Item, year, month int) bool {
 	if int64(it.StartedAt) > last {
 		return false
 	}
-	return it.EndedAt == nil || int64(*it.EndedAt) > first
+	return !stoppedAt(it, first)
 }
 
 // MonthlyTotal is monthlyTotal().
@@ -136,7 +142,7 @@ func floorDiv(a, b int) int {
 // rolling into March.
 func NextCharge(it Item, from int64) (int64, bool) {
 	startedAt := int64(it.StartedAt)
-	if it.EndedAt != nil && int64(*it.EndedAt) <= from {
+	if stoppedAt(it, from) {
 		return 0, false
 	}
 	earliest := max(startedAt, from)
@@ -187,7 +193,7 @@ func NextCharge(it Item, from int64) (int64, bool) {
 		}
 	}
 
-	if it.EndedAt != nil && candidate >= int64(*it.EndedAt) {
+	if stoppedAt(it, candidate) {
 		return 0, false
 	}
 	return candidate, true

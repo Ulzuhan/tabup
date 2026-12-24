@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/Ulzuhan/tabup/internal/apierr"
+	"github.com/Ulzuhan/tabup/internal/auth"
 	"github.com/Ulzuhan/tabup/internal/db"
 	"github.com/Ulzuhan/tabup/internal/jsval"
 	"github.com/Ulzuhan/tabup/internal/recurring"
@@ -12,6 +13,43 @@ import (
 
 // Recurring expenses (src/app/api/recurring/route.ts): one person's standing
 // costs, account-only, every query scoped by the caller's id.
+
+func (s *Server) recurringUser(w http.ResponseWriter, r *http.Request) (*auth.User, bool) {
+	user, ok := s.integrationsUser(w, r)
+	if !ok {
+		return nil, false
+	}
+	if expected := r.Header.Get("X-TabUp-Account"); expected != "" && expected != user.ID {
+		fail(w, apierr.SigninRequired, http.StatusUnauthorized)
+		return nil, false
+	}
+	w.Header().Set("X-TabUp-Account", user.ID)
+	w.Header().Set("Cache-Control", "private, no-store")
+	return user, true
+}
+
+func (s *Server) pauseRecurring(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.recurringUser(w, r)
+	if !ok {
+		return
+	}
+	body, valid := jsonBody(r)
+	paused, ok := body.Bool("paused")
+	if !valid || !ok || len(body) != 1 {
+		fail(w, apierr.BadJSON, http.StatusBadRequest)
+		return
+	}
+	found, err := recurring.SetPaused(r.Context(), s.db, user.ID, r.PathValue("id"), paused)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	if !found {
+		fail(w, apierr.NotFound, http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, recurringSuccessBody{true})
+}
 
 // parseRecurringBody is parseBody(): the validation, then the conversion to
 // euros, which are the declared base of these (the monthly total is
@@ -33,7 +71,7 @@ func (s *Server) parseRecurringBody(r *http.Request, body Body) (recurring.Input
 
 // GET /api/recurring
 func (s *Server) listRecurring(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.integrationsUser(w, r)
+	user, ok := s.recurringUser(w, r)
 	if !ok {
 		return
 	}
@@ -49,7 +87,7 @@ func (s *Server) listRecurring(w http.ResponseWriter, r *http.Request) {
 
 // POST /api/recurring
 func (s *Server) addRecurring(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.integrationsUser(w, r)
+	user, ok := s.recurringUser(w, r)
 	if !ok {
 		return
 	}
@@ -83,7 +121,7 @@ type recurringSuccessBody struct {
 // itself moved (renaming a subscription must not re-value it at today's
 // rate).
 func (s *Server) updateRecurring(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.integrationsUser(w, r)
+	user, ok := s.recurringUser(w, r)
 	if !ok {
 		return
 	}
@@ -129,7 +167,7 @@ func (s *Server) updateRecurring(w http.ResponseWriter, r *http.Request) {
 
 // DELETE /api/recurring
 func (s *Server) deleteRecurring(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.integrationsUser(w, r)
+	user, ok := s.recurringUser(w, r)
 	if !ok {
 		return
 	}
@@ -168,7 +206,7 @@ func (s *Server) deleteRecurring(w http.ResponseWriter, r *http.Request) {
 // charged amount and its monthly equivalent (what leaves the account on a
 // given day, and what the thing really costs to keep).
 func (s *Server) exportRecurring(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.integrationsUser(w, r)
+	user, ok := s.recurringUser(w, r)
 	if !ok {
 		return
 	}

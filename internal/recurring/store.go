@@ -24,7 +24,8 @@ type Input struct {
 	Note        *string
 }
 
-const columns = `id, name, amount, currency, amount_base, period, charge_day, charge_month, category, started_at, ended_at, note`
+const columns = `id, name, amount, currency, amount_base, period, charge_day, charge_month, category, started_at, ended_at, note,
+    (SELECT CAST(value AS INTEGER) FROM app_settings WHERE key='tabup.pause.v1.'||recurring.id)`
 
 // List is listRecurring(userId): active first, then by what they cost per
 // month (amount_base, descending); otherwise in the order SQLite returns
@@ -56,7 +57,7 @@ func List(ctx context.Context, q db.Querier, userID string) ([]Item, error) {
 }
 
 func ended(it Item) int {
-	if it.EndedAt == nil {
+	if it.EndedAt == nil && it.PausedAt == nil {
 		return 0
 	}
 	return 1
@@ -70,7 +71,7 @@ func scan(r scanner) (Item, error) {
 	var chargeMonth, endedAt sql.NullFloat64
 	var note sql.NullString
 	if err := r.Scan(&it.ID, &it.Name, &it.Amount, &it.Currency, &it.AmountBase, &it.Period, &it.ChargeDay,
-		&chargeMonth, &it.Category, &it.StartedAt, &endedAt, &note); err != nil {
+		&chargeMonth, &it.Category, &it.StartedAt, &endedAt, &note, &it.PausedAt); err != nil {
 		return it, err
 	}
 	if !slices.Contains(Periods, it.Period) {
@@ -126,11 +127,44 @@ func Update(ctx context.Context, q db.Querier, userID, id string, in Input) (boo
 
 // Delete is deleteRecurring(). id is bound as the request carried it (a
 // string or a number), as Drizzle bound it.
-func Delete(ctx context.Context, q db.Querier, userID string, id any) (bool, error) {
-	res, err := q.ExecContext(ctx, `DELETE FROM recurring WHERE id = ? AND user_id = ?`, id, userID)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+func Delete(ctx context.Context, sqlDB *sql.DB, userID string, id any) (bool, error) {
+	var deleted bool
+	err := db.InTx(ctx, sqlDB, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM recurring WHERE id = ? AND user_id = ?`, id, userID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil || n == 0 {
+			return err
+		}
+		deleted = true
+		_, err = tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key='tabup.pause.v1.'||?`, id)
+		return err
+	})
+	return deleted && err == nil, err
+}
+
+// SetPaused changes only the projection. Keep the original cost, FX quote,
+// planned end and start date intact, including across an older deployment.
+func SetPaused(ctx context.Context, sqlDB *sql.DB, userID, id string, paused bool) (bool, error) {
+	var found bool
+	err := db.InTx(ctx, sqlDB, func(tx *sql.Tx) error {
+		var one int
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM recurring WHERE id=? AND user_id=?`, id, userID).Scan(&one)
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		found = true
+		if paused {
+			_, err = tx.ExecContext(ctx, `INSERT INTO app_settings (key,value) VALUES ('tabup.pause.v1.'||?,?) ON CONFLICT(key) DO NOTHING`, id, db.NowMS())
+		} else {
+			_, err = tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key='tabup.pause.v1.'||?`, id)
+		}
+		return err
+	})
+	return found && err == nil, err
 }

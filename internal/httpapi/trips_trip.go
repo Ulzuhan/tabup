@@ -131,6 +131,10 @@ func (s *Server) createTrip(w http.ResponseWriter, r *http.Request) {
 			fail(w, apierr.SigninRequired, http.StatusUnauthorized)
 			return nil
 		}
+		if expected := r.Header.Get("X-TabUp-Account"); expected != "" && expected != user.ID {
+			fail(w, apierr.SigninRequired, http.StatusUnauthorized)
+			return nil
+		}
 		if limit := s.cfg.FreeTripLimit; limit > 0 && user.Plan == "free" {
 			owned, err := store.OwnedTripCount(ctx, s.db, user.ID)
 			if err != nil {
@@ -197,7 +201,13 @@ func (s *Server) createTrip(w http.ResponseWriter, r *http.Request) {
 			// Offset by one: the owner already took the first emoji.
 			members[i] = store.NewMember{Name: jsstr.Trim(n), Emoji: model.Emojis[(i+1)%len(model.Emojis)]}
 		}
+		cover, isString := body.String("cover")
+		if body.Has("cover") && (!isString || !store.ValidCover(cover)) {
+			fail(w, apierr.BadJSON, http.StatusBadRequest)
+			return nil
+		}
 		trip, err := store.CreateTrip(ctx, s.db, store.CreateTripInput{
+			Cover:     cover,
 			Name:      jsstr.Slice(jsstr.Trim(name), 100),
 			Kind:      kind,
 			Currency:  code,
