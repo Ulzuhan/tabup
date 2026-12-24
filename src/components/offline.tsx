@@ -17,15 +17,18 @@ export function ServiceWorkerRegistrar({ account }: { account?: string }) {
     // being served from the HTTP cache for a day.
     let mounted = true;
     const service = navigator.serviceWorker;
-    // A new controller has a new cache. Refresh this page once on
-    // first install and on upgrades, even if a previous worker served it.
-    let last = service.controller;
+    // Activation can win the race with React. The controller at mount
+    // might never have seen the navigation or the initial scripts.
+    let last: ServiceWorker | null = null;
     const warm = () => {
       const worker = service.controller;
       if (!mounted || !worker || worker === last || !account || !navigator.onLine) return;
-      const paths = performance
-        .getEntriesByType("resource")
-        .map((e) => new URL(e.name))
+      const paths = [
+        ...performance.getEntriesByType("resource").map((e) => e.name),
+        ...Array.from(document.scripts, (script) => script.src),
+        ...Array.from(document.querySelectorAll<HTMLLinkElement>("link[href]"), (link) => link.href),
+      ]
+        .map((path) => new URL(path, location.href))
         .filter((u) => u.origin === location.origin && u.pathname.startsWith("/assets/"))
         .map((u) => u.pathname);
       worker.postMessage({ type: "tabup-first-visit", account, paths });
@@ -33,6 +36,7 @@ export function ServiceWorkerRegistrar({ account }: { account?: string }) {
     };
     service.addEventListener("controllerchange", warm);
     window.addEventListener("online", warm);
+    warm();
     void service
       .register("/sw.js", { scope: "/", updateViaCache: "none" })
       .then(warm)

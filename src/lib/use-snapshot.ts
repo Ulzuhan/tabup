@@ -67,8 +67,14 @@ export function useSnapshot<T>(path: string, account: string, decode: Read<T>, t
         const local = !navigator.onLine && !!navigator.serviceWorker?.controller;
         const headers: Record<string, string> = {
           "X-TabUp-Account": account,
-          "X-TabUp-Revision": token || "*",
+          "X-TabUp-Revision": "*",
         };
+        // v5 caches any 2xx, including empty 204 responses. Only a worker
+        // that understands conditional reads may forward our saved revision.
+        if (token && !local) {
+          const controlled = !!navigator.serviceWorker?.controller;
+          headers[controlled ? "X-TabUp-If-Saved" : "X-TabUp-Revision"] = token;
+        }
         if (local) headers["X-TabUp-Cached-Only"] = "1";
         const response = await fetch(path, {
           cache: local ? "default" : "no-store",
