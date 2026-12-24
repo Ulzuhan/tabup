@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-24 — 0.13.0 · Payments and group closure
+
+- Review who owes whom and how each expense contributes to the balance.
+  Preview a full or partial payment and the resulting balances before saving.
+- Record the currency, date, method and an optional note. Corrections preserve
+  the original amount and reuse the recorded rate where available. The
+  author or group owner can correct or void a payment with a reason.
+- Review the history, download the CSV or print the group statement. Private
+  payout instructions stay out of the report and offline cache.
+- Close a group when every balance is zero. Closing retires outstanding
+  invitations. The owner can reopen the group without reviving old links.
+- Recover pending payments after losing a connection. Conflicting balances
+  require review before retrying.
+- Use the new screens in English, Spanish, French or German. The SQLite
+  schema is unchanged. Version 0.12.0 reads the active amounts but cannot
+  enforce group closure or maintain the new history. Block writes on
+  downgrade and see the [ledger notes](docs/LEDGER.md#payments-and-group-closure).
+
 ## 2026-12-24 — 0.12.0 · Expenses, receipts and invitations
 
 - Open a group to search its history, inspect an expense or use it as the
