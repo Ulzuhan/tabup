@@ -356,8 +356,9 @@ self.addEventListener("fetch", (event) => {
 });
 
 // A new controller might already have taken over by the time the page
-// starts. Fill gaps only. Never replace an existing view with a second read.
-async function warmSnapshot(url, endpoint, account) {
+// starts. Fill gaps on first visit. During a handover the page can
+// also signal a newer revision, but only a server read can populate it.
+async function warmSnapshot(url, endpoint, account, revision) {
   const start = epoch;
   const page = cleanPage(url);
   const cache = await caches.open(DATA);
@@ -365,7 +366,11 @@ async function warmSnapshot(url, endpoint, account) {
   if (!(await has(page)) && start === epoch) {
     await network(new Request(page, { headers: { [ACCOUNT]: account } }), true);
   }
-  if (!(await has(endpoint)) && start === epoch && (await reader(cache)) === account) {
+  const data = await cache.match(endpoint);
+  const current =
+    data?.headers.get(ACCOUNT) === account &&
+    (revision === undefined || (revision && data.headers.get("X-TabUp-Revision") === revision));
+  if (!current && start === epoch && (await reader(cache)) === account) {
     await network(
       new Request(endpoint, { headers: { [ACCOUNT]: account, "X-TabUp-Revision": "*" } }),
       false,
@@ -380,7 +385,8 @@ self.addEventListener("message", (event) => {
     );
     return;
   }
-  if (event.data?.type !== "tabup-first-visit" || !event.source?.url) return;
+  const check = event.data?.type === "tabup-check-copy";
+  if ((!check && event.data?.type !== "tabup-first-visit") || !event.source?.url) return;
   const url = new URL(event.source.url);
   if (url.origin !== self.location.origin || !safePage(url.pathname)) return;
   const id = pageGroup(url.pathname);
@@ -391,6 +397,11 @@ self.addEventListener("message", (event) => {
       : "/api/recurring";
   const account = event.data.account;
   if (typeof account !== "string" || !account) return;
+  if (check) {
+    if (typeof event.data.revision !== "string") return;
+    event.waitUntil(warmSnapshot(url, endpoint, account, event.data.revision).catch(() => {}));
+    return;
+  }
   const paths = Array.from(new Set(event.data.paths || [])).filter(
     (p) =>
       typeof p === "string" &&
