@@ -151,12 +151,15 @@ export function NewButton({
       type="button"
       className="primary new-button"
       data-action="new"
-      aria-label={label}
+      title={label}
       onClick={onClick}
     >
       <Plus size={19} strokeWidth={2.3} />
       <span className="create-name">{label}</span>
-      <span className="create-short">{t("addShort")}</span>
+      <span className="create-short">
+        {t("addShort")}
+        <span className="sr-only"> · {label}</span>
+      </span>
     </button>
   );
 }

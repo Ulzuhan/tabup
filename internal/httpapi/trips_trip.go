@@ -262,6 +262,9 @@ func (s *Server) getTrip(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.unchanged(w, r, authz.User.ID, id, string(authz.Level)) {
+		return
+	}
 	view, err := s.tripView(ctx, id, authz)
 	if err != nil {
 		s.internalError(w, r, err)

@@ -401,12 +401,20 @@ func UpdateExpense(ctx context.Context, sqlDB *sql.DB, tripID, expenseID string,
 }
 
 // DeleteExpense is deleteExpense().
-func DeleteExpense(ctx context.Context, q db.Querier, tripID, expenseID string) (bool, error) {
-	removed, err := deleteRow(ctx, q, "expenses", tripID, expenseID)
-	if err == nil && removed {
-		err = saveSplitMode(ctx, q, tripID, expenseID, "")
-	}
-	return removed, err
+func DeleteExpense(ctx context.Context, sqlDB *sql.DB, tripID, expenseID string) (bool, error) {
+	var removed bool
+	err := db.InTx(ctx, sqlDB, func(tx *sql.Tx) error {
+		if err := retireExpense(ctx, tx, tripID, expenseID); err != nil {
+			return err
+		}
+		var err error
+		removed, err = deleteRow(ctx, tx, "expenses", tripID, expenseID)
+		if err != nil || !removed {
+			return err
+		}
+		return saveSplitMode(ctx, tx, tripID, expenseID, "")
+	})
+	return removed && err == nil, err
 }
 
 func deleteRow(ctx context.Context, q db.Querier, table, tripID, rowID string) (bool, error) {

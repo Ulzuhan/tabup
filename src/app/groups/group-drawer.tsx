@@ -1,3 +1,4 @@
+import { SyncStatus } from "@/components/sync/status";
 import { useContext, useMemo, useState } from "react";
 import {
   Archive,
@@ -138,8 +139,13 @@ export default function GroupDrawer({
             {t("saveFailure")}
           </p>
         )}
-        {data.stale && <p className="status-note">{t("offline")}</p>}
-        {!!data.pending.length && <p className="status-note">{t("unsynced")}</p>}
+        <SyncStatus
+          info={data.sync}
+          entries={data.pending}
+          masked={hidden}
+          groups={[trip]}
+          awaitingRate={view.awaitingRate}
+        />
         <img className="detail-art" alt="" src={art(g.cover)} />
         <div className="detail-info">
           <span>

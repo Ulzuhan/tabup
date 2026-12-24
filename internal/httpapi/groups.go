@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/Ulzuhan/tabup/internal/apierr"
 	"github.com/Ulzuhan/tabup/internal/store"
@@ -31,6 +32,9 @@ func (s *Server) groups(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			writeJSON(w, http.StatusOK, page)
+			return nil
+		}
+		if s.unchanged(w, r, user.ID, "", user.Plan+":"+strconv.Itoa(s.cfg.FreeTripLimit)) {
 			return nil
 		}
 		overview, err := store.LoadGroupOverview(r.Context(), s.db, user.ID)

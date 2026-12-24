@@ -146,9 +146,9 @@ func staticName(urlPath string) (string, bool) {
 }
 
 // Static serves the build and public/. Files under /assets/ carry a content
-// hash in their name and are cached for a year; the rest (icons, og.jpg,
-// sw.js) keep their names across releases, so an hour, or a stale link card
-// would live in somebody's cache forever. Callers check HasStatic first.
+// hash and are cached for a year. Always revalidate the service worker,
+// whose URL and scope must stay stable across deployments. Other fixed
+// assets can be cached for one hour. Callers check HasStatic first.
 func Static() http.Handler {
 	sub, err := fs.Sub(dist, "dist")
 	if err != nil {
@@ -162,6 +162,10 @@ func Static() http.Handler {
 		}
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else if r.URL.Path == "/sw.js" {
+			w.Header().Set("Cache-Control", "no-store, max-age=0, must-revalidate")
+			w.Header().Set("CDN-Cache-Control", "no-store")
+			w.Header().Set("Cloudflare-CDN-Cache-Control", "no-store")
 		} else {
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 		}

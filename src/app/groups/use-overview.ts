@@ -1,15 +1,9 @@
-import { useEffect, useCallback, useRef, useState } from "react";
-import { toast } from "sonner";
-import { useT as useMessages } from "@/i18n/provider";
-import {
-  allPending,
-  flushQueue,
-  subscribeToQueue,
-  writeHeaders,
-} from "@/lib/write-queue";
+import { useCallback, useRef, useState, useMemo } from "react";
+import { useSnapshot } from "@/lib/use-snapshot";
+import { usePendingWrites } from "@/lib/use-pending";
+import { needsReview, writeHeaders, announce } from "@/lib/write-queue";
 import type { Activity, Overview, Preferences } from "./model";
 
-type Status = "loading" | "ready" | "offline" | "failed" | "expired";
 const endpoint = "/api/groups";
 
 // Reject a cached answer belonging to a different browser session.
@@ -21,121 +15,46 @@ function wrongSession(res: Response, account: string) {
   );
 }
 
+const decode = (response: Response): Promise<Overview> => response.json();
+
 export function useOverview(account: string) {
-  const [data, setData] = useState<Overview>();
-  const [status, setStatus] = useState<Status>("loading");
+  const { data, status, setData, expire, checkedAt, checking, reload } = useSnapshot(
+    endpoint,
+    account,
+    decode,
+  );
   const [saving, setSaving] = useState<string[]>([]);
-  const [pending, setPending] = useState<string[]>([]);
   const [more, setMore] = useState<"idle" | "busy" | "error">("idle");
-  const t = useMessages();
-  const sequence = useRef(0),
-    mutating = useRef(new Set<string>());
-  const request = useRef<AbortController | null>(null);
-  const invalidate = useCallback(() => {
-    sequence.current += 1;
-    request.current?.abort();
-  }, []);
-  const expire = useCallback(() => {
-    setData(undefined);
-    setStatus("expired");
-  }, []);
-
-  const reload = useCallback(async () => {
-    const id = ++sequence.current;
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    setMore("idle");
-    try {
-      const res = await fetch(endpoint, {
-        signal: controller.signal,
-        headers: { "X-TabUp-Account": account },
-      });
-      if (id !== sequence.current) return;
-      if (wrongSession(res, account)) {
-        expire();
-        return;
-      }
-      if (!res.ok) throw new Error();
-      const next: Overview = await res.json();
-      if (id !== sequence.current) return;
-      setData(next);
-      setStatus(
-        res.headers.get("X-TabUp-Offline") === "1" ? "offline" : "ready",
-      );
-    } catch {
-      if (id === sequence.current) setStatus("failed");
-    }
-  }, [account, expire]);
-
-  useEffect(() => {
-    let active = true,
-      refreshCount = 0;
-    const readQueue = async () => {
-      const n = ++refreshCount;
-      const entries = await allPending(account);
-      if (active && n === refreshCount)
-        setPending([...new Set(entries.map((w) => w.tripId))]);
-      return entries.length;
-    };
-    const sync = async () => {
-      if (!(await readQueue()) || !active) return;
-      const { dropped } = await flushQueue(account);
-      if (!active) return;
-      if (dropped > 0) toast.error(t("offline.dropped", { count: dropped }));
-      await readQueue();
-    };
-    const unsubscribe = subscribeToQueue((delivery) => {
-      void readQueue();
-      if (delivery?.userId === account) void reload();
-    });
-    const refresh = () => {
-      if (!document.hidden) {
-        void reload();
-        void sync();
-      }
-    };
-    const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) refresh();
-    };
-    // Mount even in a background tab, but skip visibility refreshes while hidden.
-    void Promise.resolve().then(() => {
-      if (active) {
-        void reload();
-        void sync();
-      }
-    });
-    window.addEventListener("online", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("pageshow", restored);
-    return () => {
-      active = false;
-      invalidate();
-      unsubscribe();
-      window.removeEventListener("online", refresh);
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener("pageshow", restored);
-    };
-  }, [account, reload, t, invalidate]);
+  const mutating = useRef(new Set<string>());
+  const {
+    pending: entries,
+    flush,
+    storageError,
+  } = usePendingWrites(status === "expired" ? undefined : account);
+  const pending = useMemo(
+    () => [...new Set(entries.filter((w) => !needsReview(w)).map((w) => w.tripId))],
+    [entries],
+  );
+  const retry = useCallback(async () => {
+    await flush();
+    await reload();
+  }, [flush, reload]);
+  const sync = { status, checkedAt, checking, retry, storageError };
 
   async function loadMore() {
-    const cursor = data?.activity.next,
-      gen = sequence.current;
+    const cursor = data?.activity.next;
     if (!cursor || more === "busy") return;
     setMore("busy");
     try {
-      const res = await fetch(
-        endpoint + "?before=" + encodeURIComponent(cursor),
-        { headers: { "X-TabUp-Account": account } },
-      );
-      if (gen !== sequence.current) return;
+      const res = await fetch(endpoint + "?before=" + encodeURIComponent(cursor), {
+        headers: { "X-TabUp-Account": account },
+      });
       if (wrongSession(res, account)) {
         expire();
         return;
       }
       if (!res.ok) throw new Error();
       const page: Activity = await res.json();
-      if (gen !== sequence.current) return;
       setData((old) =>
         old && old.activity.next === cursor
           ? {
@@ -149,7 +68,7 @@ export function useOverview(account: string) {
       );
       setMore("idle");
     } catch {
-      if (gen === sequence.current) setMore("error");
+      setMore("error");
     }
   }
 
@@ -176,13 +95,12 @@ export function useOverview(account: string) {
         (old) =>
           old && {
             ...old,
-            groups: old.groups.map((g) =>
-              g.id === id ? { ...g, ...updated } : g,
-            ),
+            groups: old.groups.map((g) => (g.id === id ? { ...g, ...updated } : g)),
           },
       );
       // Refresh the service worker's offline snapshot as well. Other users
       // may have recorded a payment while this request was in flight.
+      announce(account, id);
       void reload();
       return true;
     } catch {
@@ -192,5 +110,5 @@ export function useOverview(account: string) {
       setSaving([...mutating.current]);
     }
   }
-  return { data, status, saving, pending, reload, more, loadMore, save };
+  return { data, status, saving, pending, entries, sync, reload, more, loadMore, save };
 }

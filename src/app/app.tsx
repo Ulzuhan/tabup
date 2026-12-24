@@ -4,7 +4,9 @@ import { MESSAGES } from "@/i18n/messages";
 import { AccountMenu } from "@/components/account-menu";
 import { Toaster } from "@/components/ui/sonner";
 import { ServiceWorkerRegistrar } from "@/components/offline";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { guardSession } from "@/lib/session-cache";
+import { SessionEnded } from "@/components/sync/status";
 import { LOCALE_COOKIE, isLocale } from "@/i18n/config";
 import { I18nProvider } from "@/i18n/provider";
 import { SessionProvider, useSession } from "@/app/session";
@@ -41,6 +43,10 @@ export function App({ config, Page }: { config: PageConfig; Page: PageComponent 
 
 function Frame({ config, Page }: { config: PageConfig; Page: PageComponent }) {
   const session = useSession();
+  const [ended, setEnded] = useState(false);
+  const account = session.user?.id;
+  useEffect(() => (account ? guardSession(account, () => setEnded(true)) : undefined), [account]);
+  if (ended) return <SessionEnded />;
   return (
     <>
       <ToolHeader
@@ -60,7 +66,7 @@ function Frame({ config, Page }: { config: PageConfig; Page: PageComponent }) {
       </ErrorBoundary>
       <Footer showLinks={config.footerLinks} />
       <Toaster position="top-center" />
-      <ServiceWorkerRegistrar />
+      <ServiceWorkerRegistrar account={account} />
     </>
   );
 }

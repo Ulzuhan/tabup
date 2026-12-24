@@ -81,6 +81,17 @@ func (s *Server) replayEntry(w http.ResponseWriter, r *http.Request, trip *store
 		return true
 	}
 	if row == "" {
+		if !payment {
+			retired, err := store.RetiredExpense(r.Context(), s.db, trip.ID, key)
+			if err != nil {
+				s.internalError(w, r, err)
+				return true
+			}
+			if retired {
+				fail(w, apierr.EntryChanged, http.StatusConflict, Field{"retired", true})
+				return true
+			}
+		}
 		if payment {
 			retired, err := store.VoidedClient(r.Context(), s.db, trip.ID, key)
 			if err != nil {
@@ -88,7 +99,7 @@ func (s *Server) replayEntry(w http.ResponseWriter, r *http.Request, trip *store
 				return true
 			}
 			if retired {
-				fail(w, apierr.EntryChanged, http.StatusConflict)
+				fail(w, apierr.EntryChanged, http.StatusConflict, Field{"retired", true})
 				return true
 			}
 		}

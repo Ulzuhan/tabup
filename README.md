@@ -594,53 +594,21 @@ and formats numbers, dates and plurals with Intl.
 
 ## Offline and installing
 
-The app is a PWA: installable from the browser, and a trip stays readable with no
-connection — on a plane, on a mountain, or on roaming you would rather not pay for.
+TabUp can be installed from the browser. Open a group online on a trusted device
+before relying on an offline copy. The cloud button shows the last successful check.
+A visible group refreshes about every 10 seconds and the overview every 18 seconds.
+A notice identifies stale or provisional balances.
 
-The service worker splits its rules deliberately:
+You can submit new expenses and payments offline. A draft waits in that browser
+profile until the same account opens TabUp and reconnects. Other devices receive
+confirmed entries. If the balance, access or conversion has changed, review the
+draft in the sync sheet. Keep a local text summary before clearing browser data.
+Unsaved edits and photos still in an open form can be lost when the tab closes.
 
-- **Static assets** — cache first. They only change when a new build ships.
-- **Pages** — network first. What a page contains depends on who is asking, so a shared
-  cached copy would show one person another's view. The cache is the offline fallback.
-- **API reads** — network first, cache only as a fallback. Balances are the reason this
-  app exists, and showing a stale figure as if it were current would be worse than
-  showing nothing, so a cached response is flagged and the page says the numbers are
-  from the last time it had signal.
-
-**The cache is emptied whenever the session changes** — signing out, and signing in too.
-It belongs to the browser rather than to the account, and nothing used to clear it: one
-person's trips stayed on disk after they signed out, and the next account on that device
-would be handed them the moment the network failed, labelled as offline data, which says
-nothing about *whose* it is. A phone gets passed around; that is the whole scenario.
-
-### Writing offline
-
-New expenses and payments **do** queue. Typed with no signal, they go into IndexedDB,
-appear in the list straight away, and are sent when the connection returns — with the
-balances recomputed locally in the meantime, using the same functions the server runs,
-because showing the expense but leaving the balances behind would be worse than useless.
-
-Two things make this tractable without a full sync engine:
-
-- **Creating commutes.** Two people adding expenses offline both end up with both
-  expenses, in any order, with no conflict to resolve.
-- **Every queued write carries a client id**, and the server treats a repeat as the same
-  write. Without that, a request that arrived but whose response was lost would be
-  duplicated by the retry — and duplicating a charge is worse than dropping one.
-
-**A queued write belongs to an account, not to the browser.** IndexedDB is per device and
-a phone gets handed over. Without an owner on each write, one person's expense was
-replayed under whoever signed in next: the server answered 404 for a trip they had no
-access to, 404 is not retryable, and the write — the one thing in this app that exists
-nowhere else — was deleted. Each write now carries the account that made it, only that
-account's writes are ever sent, and the rest sit untouched until their owner comes back to
-that device. Covered end to end by a browser walk that blocks the write endpoint, hands
-the phone over, and checks the expense is still there afterwards.
-
-**Editing and deleting do not queue**, deliberately. They need the server's current
-state to mean anything: editing an expense someone else already changed, or deleting one
-they already deleted, are conflicts with no good silent answer. Offline they fail and
-say so.
+Edits, corrections, deletions, group closure and receipt uploads require a live
+connection. Concurrent expense edits can be compared field by field and reviewed
+before saving. See [Group sync and recovery](docs/SYNC.md) for storage limits,
+the read and retry protocols, conflict handling and release checks.
 
 Icons are generated from one vector definition:
 

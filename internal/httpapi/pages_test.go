@@ -332,7 +332,11 @@ func TestPagesNotFoundAndStatic(t *testing.T) {
 		!strings.Contains(c.header.Get("Content-Type"), "javascript") {
 		t.Errorf("%s: %d %v", assets.Script, c.status, c.header)
 	}
-	for _, path := range []string{"/icon-192.png", "/sw.js", "/og.jpg", "/favicon.ico", "/kaicorp-mark.png"} {
+	worker := page(t, ts, "/sw.js", "")
+	if worker.status != 200 || worker.header.Get("Cache-Control") != "no-store, max-age=0, must-revalidate" || worker.header.Get("CDN-Cache-Control") != "no-store" || worker.header.Get("Cloudflare-CDN-Cache-Control") != "no-store" {
+		t.Errorf("worker cache policy: %d %v", worker.status, worker.header)
+	}
+	for _, path := range []string{"/icon-192.png", "/og.jpg", "/favicon.ico", "/kaicorp-mark.png"} {
 		c := page(t, ts, path, "")
 		if c.status != 200 || c.header.Get("Cache-Control") != "public, max-age=3600" {
 			t.Errorf("%s: %d %q", path, c.status, c.header.Get("Cache-Control"))

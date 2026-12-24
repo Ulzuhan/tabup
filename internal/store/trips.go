@@ -705,7 +705,9 @@ func ExpenseAuthors(ctx context.Context, q db.Querier, tripID string) (map[strin
 // CommentCounts is commentCounts(): how many comments each expense has.
 func CommentCounts(ctx context.Context, q db.Querier, tripID string) (map[string]int, error) {
 	rows, err := q.QueryContext(ctx, `SELECT "expense_id", count(*) FROM "comments"
-		WHERE "comments"."trip_id" = ? GROUP BY "comments"."expense_id"`, tripID)
+		WHERE "comments"."trip_id" = ?1 AND "comments"."expense_id" IN
+            (SELECT id FROM expenses WHERE trip_id=?1)
+        GROUP BY "comments"."expense_id"`, tripID)
 	if err != nil {
 		return nil, err
 	}

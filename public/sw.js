@@ -1,100 +1,44 @@
-/**
- * TabUp service worker.
- *
- * Its whole job is that a trip stays readable without a connection — on a plane, on a
- * mountain, or on roaming you would rather not pay for.
- *
- * Three rules, and the split between them matters:
- *
- *   Static assets → cache first. Build output is content-hashed, so serving it
- *   instantly is free and always correct.
- *
- *   Pages → network first. What a page contains depends on who is asking: the front
- *   door is a landing for a stranger and the trip list for somebody signed in, so a
- *   shared cached copy would show one person another's view.
- *
- *   API reads → network first, cache only as a fallback. Balances are the reason this
- *   app exists; showing a stale figure as if it were current would be worse than
- *   showing nothing. The cached copy is a last resort and the UI says so.
- *
- * Writes never pass through here. Queuing and replaying them is the app's job, in
- * `lib/write-queue.ts`, where each one carries a client id the server recognises — a
- * retry that reaches a server which already applied it is the same write, not a second
- * charge. A service worker replaying blind POSTs could not make that promise.
- *
- * The cache is emptied when the session changes: it lives per browser, not per account,
- * and a phone gets handed around.
- */
-
-// v5: the build moved from Next (/_next/static/) to Vite (/assets/). A new version is
-// what makes `activate` drop the old caches, which only held paths that no longer exist.
-const VERSION = "tabup-v5";
-const SHELL = `${VERSION}-shell`;
-const DATA = `${VERSION}-data`;
-
-/** Enough to boot the app offline; everything else arrives through the fetch handler. */
-const PRECACHE = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
+// Authenticated snapshots are disposable. Local creations live only in
+// IndexedDB and are submitted by a visible, signed-in app, never by this worker.
+const VERSION = "tabup-v6";
+const SHELL = VERSION + "-shell";
+const DATA = VERSION + "-data";
+const READER = "/.tabup-reader";
+const ACCOUNT = "X-TabUp-Account";
+const OFFLINE = "X-TabUp-Offline";
+const SAVED = "X-TabUp-Saved-At";
+const STATIC = [
+  "/manifest.webmanifest",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/icon-maskable-512.png",
+  "/icon.svg",
+  "/favicon.ico",
+  "/apple-icon.png",
+  "/kaicorp-mark.png",
+];
+const assets = (path) => path.startsWith("/assets/") || STATIC.includes(path);
+const apiGroup = (path) => /^\/api\/trips\/([a-f0-9]{8,32})$/.exec(path)?.[1];
+const pageGroup = (path) => /^\/trip\/([a-f0-9]{8,32})$/.exec(path)?.[1];
+const safePage = (path) => path === "/" || path === "/recurring" || !!pageGroup(path);
+const safeRead = (path) => path === "/api/groups" || path === "/api/recurring" || !!apiGroup(path);
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(SHELL)
-      // A single missing entry must not fail the whole install, so they are added
-      // individually and failures are tolerated.
-      .then((cache) => Promise.allSettled(PRECACHE.map((url) => cache.add(url))))
-      .then(() => self.skipWaiting())
-  );
+  event.waitUntil(self.skipWaiting());
 });
-
-// Invitations may contain the invited person's balance. Receipts are
-// participant-only photos. Payment instructions and downloaded reports
-// also stay out of offline pages and cached API reads.
-const privateView = url => url.pathname.startsWith("/join/") ||
-  /^\/api\/account\/export\/?$/.test(url.pathname) ||
-  /^\/api\/trips\/[^/]+\/(?:receipt|pay-to|export)\/?$/.test(url.pathname);
-async function forgetPrivateViews() {
-  for (const name of [SHELL,DATA]) {
-    const cache=await caches.open(name);
-    const entries=(await cache.keys()).filter(request=>privateView(new URL(request.url)));
-    await Promise.all(entries.map(request=>cache.delete(request)));
-  }
-}
-
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((names) =>
-        Promise.all(names.filter((n) => !n.startsWith(VERSION)).map((n) => caches.delete(n)))
-      )
-      .then(forgetPrivateViews)
-      .then(() => self.clients.claim())
+    (async () => {
+      const names = await caches.keys().catch(() => []);
+      await Promise.allSettled(
+        names
+          .filter((n) => n.startsWith("tabup-") && n !== SHELL && n !== DATA)
+          .map((n) => caches.delete(n)),
+      );
+      await self.clients.claim();
+    })(),
   );
 });
-
-/**
- * Empties everything a session put here.
- *
- * The Cache API belongs to the browser, not to whoever is signed in, and nothing was
- * clearing it: one person's trips stayed on disk after they signed out, and the next
- * account on that device would be served them the moment the network failed — flagged
- * as offline data, which explains nothing about *whose* it is. The page shell goes too,
- * because it is rendered per session: signed in it is the trip list, signed out it is
- * the landing.
- */
-self.addEventListener("message", (event) => {
-  if (event.data?.type !== "tabup-session-changed") return;
-  event.waitUntil(Promise.all([caches.delete(DATA), caches.delete(SHELL)]));
-});
-
-const isApiRead = (url) => url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/");
-
-/** Build output is content-hashed, so it can be cached hard. */
-const isStatic = (url) =>
-  url.pathname.startsWith("/assets/") ||
-  url.pathname.endsWith(".png") ||
-  url.pathname.endsWith(".svg") ||
-  url.pathname.endsWith(".ico");
 
 /**
  * Notifications.
@@ -116,6 +60,18 @@ const NOTICES = {
     comment: (n) => [`${n.trip}`, `${n.actor} commented on ${n.subject}`],
     joined: (n) => ["You are in a new group", `${n.actor} added you to ${n.trip}`],
   },
+  fr: {
+    expense: (n) => [n.trip, `${n.actor} a ajouté ${n.subject}`],
+    payment: (n) => [n.trip, `${n.actor} a enregistré un paiement de ${n.subject}`],
+    comment: (n) => [n.trip, `${n.actor} a commenté ${n.subject}`],
+    joined: (n) => ["Nouveau groupe", `${n.actor} vous a ajouté au groupe ${n.trip}`],
+  },
+  de: {
+    expense: (n) => [n.trip, `${n.actor} hat „${n.subject}“ hinzugefügt`],
+    payment: (n) => [n.trip, `${n.actor} hat eine Zahlung über ${n.subject} erfasst`],
+    comment: (n) => [n.trip, `${n.actor} hat „${n.subject}“ kommentiert`],
+    joined: (n) => ["Neue Gruppe", `${n.actor} hat dich zu „${n.trip}“ hinzugefügt`],
+  },
 };
 
 self.addEventListener("push", (event) => {
@@ -128,8 +84,9 @@ self.addEventListener("push", (event) => {
     return;
   }
 
-  const lang = (self.navigator.language || "es").toLowerCase().startsWith("en") ? "en" : "es";
-  const build = NOTICES[lang][notice.action] ?? NOTICES[lang].expense;
+  const lang = (self.navigator.language || "es").toLowerCase().slice(0, 2);
+  const words = NOTICES[lang] ?? NOTICES.en;
+  const build = words[notice.action] ?? words.expense;
   const [title, body] = build(notice);
 
   event.waitUntil(
@@ -142,7 +99,7 @@ self.addEventListener("push", (event) => {
       tag: notice.url,
       renotify: true,
       data: { url: notice.url },
-    })
+    }),
   );
 });
 
@@ -157,126 +114,261 @@ self.addEventListener("notificationclick", (event) => {
         if (client.url.includes(target) && "focus" in client) return client.focus();
       }
       return self.clients.openWindow(target);
-    })
+    }),
   );
 });
 
+// Serialize cache mutations, not network requests. A response started
+// before a session change or access denial must never repopulate the cache.
+let epoch = 0,
+  serial = Promise.resolve(),
+  sequence = 0;
+const latest = new Map();
+function exclusive(work) {
+  const result = serial.then(work);
+  serial = result.catch(() => {});
+  return result;
+}
+async function broadcast(type, account) {
+  for (const client of await self.clients.matchAll({ type: "window" })) {
+    client.postMessage({ type, account });
+  }
+}
+async function reader(cache) {
+  return (await cache.match(READER))?.headers.get(ACCOUNT) || "";
+}
+async function clear(account, expired = false) {
+  const current = await reader(await caches.open(DATA));
+  if (account && current && account !== current) return;
+  epoch++;
+  latest.clear();
+  await caches.delete(DATA);
+  if (expired && (account || current)) await broadcast("tabup-expired", account || current);
+}
+async function forget(cache, predicate) {
+  for (const key of await cache.keys()) {
+    const path = new URL(key.url).pathname;
+    if (predicate(path, apiGroup(path) || pageGroup(path), key.url)) await cache.delete(key);
+  }
+}
+async function revoke(cache, id) {
+  epoch++;
+  latest.clear();
+  await forget(
+    cache,
+    (path, group) => id === group || path === "/api/groups" || path === "/api/recurring",
+  );
+}
+const cleanPage = (url) => {
+  const key = new URL(url);
+  // Do not keep selections, prompt text, tracking or invitation parameters.
+  for (const name of Array.from(key.searchParams.keys())) {
+    if (!["lang", "kc_theme"].includes(name)) key.searchParams.delete(name);
+  }
+  return key.href;
+};
+const asResponse = (response, name, value) => {
+  const headers = new Headers(response.headers);
+  headers.set(name, value);
+  headers.delete("Content-Encoding");
+  headers.delete("Content-Length");
+  return new Response(response.body, { status: 200, headers });
+};
+
+async function save(request, response, page, url) {
+  // The common unchanged response carries no body or new cache state.
+  if (response.status === 204) return;
+  let cache = await caches.open(DATA);
+  const path = url.pathname;
+  const account = response.headers.get(ACCOUNT);
+  const expected = request.headers.get(ACCOUNT);
+  const current = await reader(cache);
+  if (!page && current && expected && current !== expected) return;
+  if (response.status === 401) {
+    await clear(expected || current, true);
+    return;
+  }
+  if (!page && (response.status === 403 || response.status === 404)) {
+    const id = apiGroup(path);
+    if (id) await revoke(cache, id);
+    return;
+  }
+  // Only a complete, signed-in view can replace a saved copy. A 204
+  // confirms the current in-memory page, which might differ from disk.
+  if (
+    response.status !== 200 ||
+    response.redirected ||
+    response.headers.has(OFFLINE) ||
+    request.headers.has("X-TabUp-Fresh")
+  )
+    return;
+  if (!account) {
+    if (page && current) await clear(current, true);
+    return;
+  }
+  if (expected && account !== expected) return;
+  if (current && current !== account) {
+    if (!page) return;
+    await clear(current);
+    cache = await caches.open(DATA);
+    await broadcast("tabup-identity", account);
+  }
+  if (current !== account)
+    await cache.put(READER, new Response("", { headers: { [ACCOUNT]: account } }));
+  if (!page && path === "/api/groups") {
+    const { groups } = await response.clone().json();
+    if (!Array.isArray(groups)) return;
+    const visible = new Set(groups.map((g) => g.id));
+    let removed = false;
+    await forget(cache, (_path, id) => {
+      if (!id || visible.has(id)) return false;
+      removed = true;
+      return true;
+    });
+    if (removed) {
+      epoch++;
+      latest.clear();
+      await cache.delete("/api/recurring");
+    }
+  }
+  // Only one language/theme combination per path. Matching by path
+  // offline lets people change tabs without requiring another download.
+  const key = page ? cleanPage(url) : path;
+  await cache.put(key, asResponse(response, SAVED, String(Date.now())));
+  if (page) await forget(cache, (p, _id, href) => p === path && href !== key);
+}
+async function fallback(request, page, url) {
+  const cache = await caches.open(DATA);
+  const account = await reader(cache);
+  const expected = request.headers.get(ACCOUNT);
+  if (!account || (expected && account !== expected)) return;
+  const saved = await cache.match(url.pathname, { ignoreSearch: true });
+  if (saved && saved.headers.get(ACCOUNT) === account) return asResponse(saved, OFFLINE, "1");
+}
+function unavailable(request, page) {
+  if (!page)
+    return new Response("{}", {
+      status: 503,
+      headers: { [OFFLINE]: "1", "Content-Type": "application/json", "Cache-Control": "no-store" },
+    });
+  const lang = (
+    new URL(request.url).searchParams.get("lang") ||
+    request.headers.get("Accept-Language") ||
+    self.navigator.language ||
+    "en"
+  ).slice(0, 2);
+  const text = {
+    en: ["No offline copy", "Connect to open this page.", "Retry"],
+    es: ["Sin copia local", "Conéctate para abrir esta página.", "Reintentar"],
+    fr: ["Aucune copie locale", "Reconnectez-vous pour ouvrir cette page.", "Réessayer"],
+    de: [
+      "Keine lokale Kopie",
+      "Stelle zum Öffnen der Seite eine Verbindung her.",
+      "Erneut versuchen",
+    ],
+  };
+  const [title, hint, button] = text[lang] || text.en;
+  return new Response(
+    `<!doctype html><html lang="${Object.hasOwn(text, lang) ? lang : "en"}"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>TabUp · ${title}</title><style>html{color-scheme:light dark;font:1rem system-ui}body{max-width:30rem;padding:10vh 6vw;margin:auto}h1{font-size:1.6rem}a{display:inline-block;padding:.75rem 1rem;background:#056a51;color:white;border-radius:.75rem;text-decoration:none;font-weight:650}</style><strong>TabUp</strong><h1>${title}</h1><p>${hint}</p><a href="">${button}</a></html>`,
+    {
+      status: 503,
+      headers: {
+        "Content-Type": "text/html;charset=utf-8",
+        "Cache-Control": "no-store",
+        [OFFLINE]: "1",
+      },
+    },
+  );
+}
+async function network(request, page) {
+  const url = new URL(request.url);
+  const start = epoch;
+  const order = ++sequence;
+  const fresh = request.headers.get("X-TabUp-Fresh") === "1";
+  const cachedOnly = !page && !fresh && request.headers.get("X-TabUp-Cached-Only") === "1";
+  let response;
+  try {
+    if (!cachedOnly) response = await fetch(request);
+  } catch {
+    /* A real disconnect and a temporary gateway error can both use the saved view. */
+  }
+  if (!response || (!response.redirected && (response.status >= 500 || response.status === 408))) {
+    if (!fresh && start === epoch) {
+      const previous = await exclusive(() => start === epoch && fallback(request, page, url)).catch(
+        () => null,
+      );
+      if (previous) return previous;
+    }
+    return response || unavailable(request, page);
+  }
+  // Cache storage is optional. A quota error must not turn an accepted
+  // network response into a failure (or trigger a duplicate submission).
+  if (start === epoch)
+    await exclusive(async () => {
+      if (start !== epoch || order < (latest.get(url.pathname) || 0)) return;
+      latest.set(url.pathname, order);
+      await save(request, response.clone(), page, url);
+    }).catch(() => {});
+  return response;
+}
+
+async function staticFile(request) {
+  const cache = await caches.open(SHELL).catch(() => null);
+  const previous = await cache?.match(request).catch(() => null);
+  if (previous) return previous;
+  const response = await fetch(request);
+  if (response.status === 200 && !response.redirected)
+    await cache?.put(request, response.clone()).catch(() => {});
+  return response;
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (request.method !== "GET") return;
-
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || privateView(url)) return;
-
-  // Session state must never come from a cache: a stale /api/auth/me would show the
-  // wrong person as signed in.
-  if (url.pathname.startsWith("/api/auth/")) return;
-
-  if (isApiRead(url)) {
-    event.respondWith(networkFirst(request));
+  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (assets(url.pathname)) {
+    event.respondWith(staticFile(request));
     return;
   }
-
-  if (request.mode === "navigate") {
-    // Network first for pages, not cache first.
-    //
-    // What the page contains now depends on who is asking: the front door is a landing
-    // for a stranger and the trip list for somebody signed in. Serving a cached copy
-    // meant signing in and still being shown the landing, because the shell that was
-    // stored belonged to a different session. The cache stays as the offline fallback.
-    event.respondWith(networkFirstPage(request));
-    return;
-  }
-
-  if (isStatic(url)) {
-    event.respondWith(cacheFirst(request));
-  }
+  // No session, receipt, payment details, export, invite, comment, admin
+  // or settings data is captured. Paginated activity needs a connection.
+  if (request.mode === "navigate" && safePage(url.pathname))
+    event.respondWith(network(request, true));
+  else if (!url.search && safeRead(url.pathname)) event.respondWith(network(request, false));
 });
 
-async function networkFirst(request) {
-  try {
-    const response = await fetch(request);
-    if (response.ok) {
-      const cache = await caches.open(DATA);
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch {
-    const cached = await caches.match(request);
-    if (cached) {
-      // Flagged so the page can say the figures are from the last time it had signal,
-      // rather than passing them off as current.
-      const headers = new Headers(cached.headers);
-      headers.set("X-TabUp-Offline", "1");
-      return new Response(cached.body, {
-        status: cached.status,
-        statusText: cached.statusText,
-        headers,
-      });
-    }
-    return new Response(JSON.stringify({ error: "Offline and nothing cached for this trip" }), {
-      status: 503,
-      headers: { "Content-Type": "application/json", "X-TabUp-Offline": "1" },
-    });
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "tabup-session-changed") {
+    event.waitUntil(
+      exclusive(() => clear(event.data.account, event.data.expired === true)).catch(() => {}),
+    );
+    return;
   }
-}
-
-/**
- * Pages: the network decides, the cache catches a fall.
- *
- * Only successful responses are stored, so an error page never becomes the thing shown
- * offline forever.
- */
-async function networkFirstPage(request) {
-  try {
-    const response = await fetch(request);
-    if (response.ok) {
-      const cache = await caches.open(SHELL);
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch {
-    const cached = await caches.match(request);
-    if (cached) return cached;
-
-    // Tabs and selected expenses only change the query string. Reuse the
-    // shell for this same group, never a different trip or a join page.
-    if (/^\/trip\/[a-f0-9]{8,32}$/.test(new URL(request.url).pathname)) {
-      const shell = await caches.open(SHELL);
-      const sameGroup = await shell.match(request, { ignoreSearch: true });
-      if (sameGroup) return sameGroup;
-    }
-    const root = await caches.match("/");
-    if (root) return root;
-
-    return new Response("Offline", { status: 503, headers: { "Content-Type": "text/plain" } });
-  }
-}
-
-async function cacheFirst(request) {
-  const cached = await caches.match(request);
-
-  const update = fetch(request)
-    .then(async (response) => {
-      if (response.ok) {
-        const cache = await caches.open(SHELL);
-        cache.put(request, response.clone());
-      }
-      return response;
-    })
-    .catch(() => null);
-
-  if (cached) return cached;
-
-  const fresh = await update;
-  if (fresh) return fresh;
-
-  // A navigation with nothing cached at all: fall back to the app root, which is
-  // precached, so the user gets the app instead of the browser's error page.
-  if (request.mode === "navigate") {
-    const shell = await caches.match("/");
-    if (shell) return shell;
-  }
-
-  return new Response("Offline", { status: 503, headers: { "Content-Type": "text/plain" } });
-}
+  if (event.data?.type !== "tabup-first-visit" || !event.source?.url) return;
+  const url = new URL(event.source.url);
+  if (url.origin !== self.location.origin || !safePage(url.pathname)) return;
+  const id = pageGroup(url.pathname);
+  const endpoint = id
+    ? "/api/trips/" + id
+    : url.pathname === "/"
+      ? "/api/groups"
+      : "/api/recurring";
+  const account = event.data.account;
+  if (typeof account !== "string" || !account) return;
+  const paths = Array.from(new Set(event.data.paths || [])).filter(
+    (p) =>
+      typeof p === "string" &&
+      assets(p) &&
+      new URL(p, self.location.origin).origin === self.location.origin,
+  );
+  event.waitUntil(
+    Promise.allSettled([
+      ...paths.map((path) => staticFile(new Request(path))),
+      network(new Request(cleanPage(url), { headers: { [ACCOUNT]: account } }), true),
+      network(
+        new Request(endpoint, { headers: { [ACCOUNT]: account, "X-TabUp-Revision": "*" } }),
+        false,
+      ),
+    ]),
+  );
+});

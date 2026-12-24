@@ -2757,7 +2757,7 @@ body:has(.tu-groups .window[open]) {
     display: none;
   }
 }
-@media (max-width: 355px) {
+@media (max-width: 500px) {
   .tu-groups .new-button .create-short {
     display: block;
   }
