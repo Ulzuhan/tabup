@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-24 — 0.12.0 · Expenses, receipts and invitations
+
+- Open a group to search its history, inspect an expense or use it as the
+  starting point for another. A duplicate starts without the original photo.
+- Split a bill equally, by parts, by percentage or by exact amount. See each
+  share before saving. Editing a note or a receipt keeps the original
+  exchange rate and recorded shares.
+- Attach a receipt, zoom in or rotate it. Automatic reading remains optional.
+  The offline cache excludes photos and invitation pages.
+- Invite someone to take an existing place in the group or add a new
+  participant. A personal link works once, expires after seven days and can
+  be revoked. Joining keeps the participant's previous balance and history.
+- Review conflicting edits before saving again. Retrying after a lost
+  response keeps the original transaction identifier.
+- Use these views in English, Spanish, French and German on desktop and
+  mobile. Existing ledgers use the same SQLite schema. See the
+  [ledger notes](docs/LEDGER.md) before rolling back with live personal links.
+
 ## 2026-12-24 — 0.11.0 · Groups and balances by currency
 
 - Find your own and shared groups with search and filters. Pin a group,
