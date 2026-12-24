@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOnline } from "@/components/offline";
 import { subscribeToQueue } from "./write-queue";
-import { expireSession } from "./session-cache";
+import { expireSession, notifyReplacement } from "./session-cache";
 
 type State = "loading" | "ready" | "offline" | "failed" | "denied" | "expired";
 export type SyncInfo = {
@@ -64,7 +64,8 @@ export function useSnapshot<T>(path: string, account: string, decode: Read<T>, t
         // Firefox can reject a no-store request before it reaches the
         // service worker in offline mode. Allow the worker to read the
         // authenticated snapshot directly, without going to the network.
-        const local = !navigator.onLine && !!navigator.serviceWorker?.controller;
+        const worker = navigator.serviceWorker?.controller ?? null;
+        const local = !navigator.onLine && !!worker;
         const headers: Record<string, string> = {
           "X-TabUp-Account": account,
           "X-TabUp-Revision": "*",
@@ -72,8 +73,7 @@ export function useSnapshot<T>(path: string, account: string, decode: Read<T>, t
         // v5 caches any 2xx, including empty 204 responses. Only a worker
         // that understands conditional reads may forward our saved revision.
         if (token && !local) {
-          const controlled = !!navigator.serviceWorker?.controller;
-          headers[controlled ? "X-TabUp-If-Saved" : "X-TabUp-Revision"] = token;
+          headers[worker ? "X-TabUp-If-Saved" : "X-TabUp-Revision"] = token;
         }
         if (local) headers["X-TabUp-Cached-Only"] = "1";
         const response = await fetch(path, {
@@ -90,6 +90,7 @@ export function useSnapshot<T>(path: string, account: string, decode: Read<T>, t
           return;
         }
         if (response.status === 403 || response.status === 404) {
+          notifyReplacement(worker, { type: "tabup-check-copy", account, revision: "" });
           stamp.current = "";
           checked(undefined);
           setData(undefined);
@@ -109,6 +110,10 @@ export function useSnapshot<T>(path: string, account: string, decode: Read<T>, t
           if (seqNo !== seq.current) return;
           setData(next);
           stamp.current = rev;
+          // The replacement may have warmed its copy before this tab
+          // delivered a queued write through the previous controller.
+          if (!saved && rev && rev !== token)
+            notifyReplacement(worker, { type: "tabup-check-copy", account, revision: rev });
         }
         if (!saved) checked(Date.now());
         else if (!token) checked(Number(response.headers.get("X-TabUp-Saved-At")) || undefined);
@@ -151,7 +156,8 @@ export function useSnapshot<T>(path: string, account: string, decode: Read<T>, t
     const unsubscribe = subscribeToQueue((delivery) => {
       if (delivery?.userId === account && (!tripId || delivery.trips.has(tripId))) {
         window.clearTimeout(soon);
-        soon = window.setTimeout(refresh, 90);
+        // A read started before delivery cannot confirm this write.
+        soon = window.setTimeout(reconnect, 90);
       }
     });
     void Promise.resolve().then(() => {

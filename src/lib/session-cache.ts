@@ -4,12 +4,23 @@
 // The account is an optional guard so a late 401 from a background tab
 // cannot evict the new account's freshly downloaded pages.
 const key = "tabup:session-generation";
+// A navigation started by a retiring worker may still report it as
+// controller after activation. Only send metadata to its replacement.
+// The new worker checks the session and reads the data from the server.
+export function notifyReplacement(controller: ServiceWorker | null, message: object) {
+  if (!controller) return;
+  void navigator.serviceWorker.ready
+    .then(({ active }) => {
+      if (active && active !== controller) active.postMessage(message);
+    })
+    .catch(() => {});
+}
+
 function invalidate(account?: string) {
-  navigator.serviceWorker?.controller?.postMessage({
-    type: "tabup-session-changed",
-    account,
-    expired: !!account,
-  });
+  const controller = navigator.serviceWorker?.controller ?? null;
+  const message = { type: "tabup-session-changed", account, expired: !!account };
+  notifyReplacement(controller, message);
+  controller?.postMessage(message);
 }
 function marker() {
   try {

@@ -115,8 +115,14 @@ worker, stop the server and reload again. Both views should retain the entries.
 In Firefox, check for a navigation that starts with the previous controller and
 finishes with a different active worker. On an authenticated first visit the
 page also contacts the active worker. It can then claim the page and fill any
-gaps in its local copy. Repeat with a queued expense and verify that the first
-offline reload shows the original entry and the confirmed expense exactly once.
+gaps in its local copy. If the controllers still differ after a confirmed
+read, the page sends its revision to the active worker. A mismatch triggers
+an authenticated read of the same resource, including after a queued write.
+Confirm that a read started before delivery cannot mask the update. Stop the
+server and verify that the first offline reload shows the original entry and
+the confirmed expense exactly once. Repeat with a payment and a lost response.
+Test sign-out while the controllers differ. The active worker must also drop
+its private snapshots.
 
 Keep the full SQLite database, including `app_settings`, and receipt
 files together. If a rollback to 0.13.0 is required, suspend writes while validating
