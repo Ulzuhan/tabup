@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-24 — 0.14.0 · Group sync and offline recovery
+
+- Keep group balances and the group list up to date across devices. Open
+  the cloud button to check the last confirmed update and pending entries.
+- Open a group online once to use it offline. New expenses and payments
+  can wait in that browser for the author to reconnect. Reopening a tab or
+  losing a confirmation no longer requires re-entering a saved draft.
+- Compare two edits to an expense and review the combined result. Review
+  a pending payment when the balance changes. Keep an unsent note if group
+  access is withdrawn. Edits, corrections, photos and closure require a connection.
+- Isolate the offline view by account. Keep payment instructions, invitations,
+  photos and exports out of the offline cache. Revalidate the service worker
+  on updates.
+- The new controls are available in English, Spanish, French and German.
+  SQLite and the draft store keep their existing schemas. Suspend writes
+  before reverting to 0.13.0 because it cannot enforce the new retry rules.
+  See [group sync and recovery](docs/SYNC.md).
+
 ## 2026-12-24 — 0.13.0 · Payments and group closure
 
 - Review who owes whom and how each expense contributes to the balance.
