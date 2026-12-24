@@ -119,6 +119,8 @@ export function mergePending(trip: Trip, pending: PendingWrite[]) {
         description: String(body.description ?? ""),
         paidBy: String(body.paidBy ?? ""),
         splitAmong: (body.splitAmong as string[] | undefined) ?? trip.members.map((m) => m.id),
+        splitMode: body.splitMode as PendingExpense["splitMode"],
+        receipt: body.receipt as string | undefined,
         splitShares: body.splitShares as Record<string, number> | undefined,
         category: String(body.category ?? "other"),
       });

@@ -271,15 +271,32 @@ func (s *Server) tripPayTo(w http.ResponseWriter, r *http.Request) {
 
 // POST /api/trips/{id}/invite: an invitation link. Owners only.
 func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
-	// No body is read, so application/json does not protect this route.
+	w.Header().Set("Cache-Control", "private, no-store")
 	if !s.isSameOriginMutation(r) {
 		fail(w, apierr.CrossOrigin, http.StatusForbidden)
 		return
 	}
+	named := r.ContentLength != 0
+	if named {
+		tripBufferBody(r)
+	}
 	defer s.lockTrips(true)()
 	id := r.PathValue("id")
-	if _, ok := s.authorizeTrip(w, r, id, NeedOwn); !ok {
+	authz, ok := s.authorizeTrip(w, r, id, NeedOwn)
+	if !ok {
 		return
+	}
+	if named {
+		body, parsed := jsonBody(r)
+		if !parsed {
+			fail(w, apierr.BadJSON, http.StatusBadRequest)
+			return
+		}
+		// Older clients send either no body or an empty JSON object.
+		if len(body) > 0 {
+			s.seatInvitations(w, r, id, authz.User, body)
+			return
+		}
 	}
 	invite, err := store.CreateInvite(r.Context(), s.db, id, "", "")
 	if err != nil {
@@ -351,17 +368,7 @@ func NewInvites(sqlDB *sql.DB) Invites { return StoreInvites{DB: sqlDB} }
 
 // Read is readInvite(token).
 func (i StoreInvites) Read(ctx context.Context, token string) (*InviteDetails, error) {
-	mu := store.Mutex(i.DB)
-	mu.RLock()
-	defer mu.RUnlock()
-	details, err := store.ReadInvite(ctx, i.DB, token)
-	if err != nil || details == nil {
-		return nil, err
-	}
-	return &InviteDetails{
-		TripID: details.TripID, TripName: details.TripName,
-		MemberID: details.MemberID, MemberName: details.MemberName,
-	}, nil
+	return i.readFor(ctx, token, nil)
 }
 
 // Redeem is redeemInvite(token, user).

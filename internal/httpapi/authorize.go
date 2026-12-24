@@ -57,6 +57,10 @@ func (s *Server) authorizeTrip(w http.ResponseWriter, r *http.Request, tripID st
 	if user != nil {
 		userID = user.ID
 	}
+	if expected := r.Header.Get("X-TabUp-Account"); expected != "" && expected != userID {
+		fail(w, apierr.SigninRequired, http.StatusUnauthorized)
+		return nil, false
+	}
 	level, err := store.AccessLevel(r.Context(), s.db, tripID, userID)
 	if err != nil {
 		s.internalError(w, r, err)

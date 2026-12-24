@@ -151,7 +151,7 @@ func SeatUser(ctx context.Context, q db.Querier, tripID, userID, userName string
 	return AddMember(ctx, q, tripID, name, emoji, userID)
 }
 
-// reservedMembers is reservedMembers(): seats a live invitation by email is
+// reservedMembers is reservedMembers(): seats a live invitation is
 // holding for one particular person.
 func reservedMembers(ctx context.Context, q db.Querier, tripID string) (map[string]bool, error) {
 	rows, err := q.QueryContext(ctx, `SELECT "member_id" FROM "invites"
@@ -220,7 +220,7 @@ func ClaimMember(ctx context.Context, q db.Querier, tripID, memberID, userID str
 		}
 	}
 	res, err := q.ExecContext(ctx, `UPDATE "members" SET "user_id" = ?
-		WHERE ("members"."id" = ? AND "members"."trip_id" = ? AND "members"."user_id" IS NULL)`,
+		WHERE ("members"."id" = ? AND "members"."trip_id" = ? AND "members"."user_id" IS NULL AND "members"."former_account" = 0)`,
 		userID, memberID, tripID)
 	if err != nil {
 		return nil, err
@@ -398,6 +398,10 @@ func RemoveMembers(ctx context.Context, sqlDB *sql.DB, tripID string, memberIDs 
 				}
 				result.Released++
 				continue
+			}
+			// Clear reservations before the foreign key can turn them into open links.
+			if _, err := tx.ExecContext(ctx, `DELETE FROM invites WHERE trip_id = ? AND member_id = ?`, tripID, r.id); err != nil {
+				return err
 			}
 			res, err := tx.ExecContext(ctx, `DELETE FROM "members"
 				WHERE ("members"."id" = ? AND "members"."trip_id" = ?)`, r.id, tripID)

@@ -195,7 +195,15 @@ func (s *Server) pageJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := r.PathValue("token")
-	invite, err := s.deps.Invites.Read(r.Context(), token)
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "private, no-store")
+	var invite *InviteDetails
+	var err error
+	if backend, ok := s.deps.Invites.(StoreInvites); ok && user != nil {
+		invite, err = backend.readFor(r.Context(), token, user)
+	} else {
+		invite, err = s.deps.Invites.Read(r.Context(), token)
+	}
 	if err != nil {
 		s.internalError(w, r, err)
 		return

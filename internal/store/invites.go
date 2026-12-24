@@ -15,6 +15,7 @@ import (
 // inviteDays: long enough for a trip to be planned, short enough to stop
 // mattering.
 const inviteDays = 7
+const personalPrefix = "p_"
 
 // Invite is what createInvite() returns: {token, expiresAt}.
 type Invite struct {
@@ -39,6 +40,11 @@ func CreateInvite(ctx context.Context, q db.Querier, tripID, memberID, email str
 		return nil, nil
 	}
 	token := newInviteToken()
+	// A deleted participant (ON DELETE SET NULL) must never turn a
+	// personal invitation into a reusable group link.
+	if memberID != "" && email == "" {
+		token = personalPrefix + token
+	}
 	now := db.NowMS()
 	expiresAt := now + inviteDays*24*60*60*1000
 	if email != "" {
@@ -90,6 +96,8 @@ type InviteDetails struct {
 	TripName   string
 	MemberID   *string
 	MemberName *string
+	ExpiresAt  int64
+	Email      string
 }
 
 // ReadInvite is readInvite(): nil for an unknown, expired or over-long
@@ -101,16 +109,16 @@ func ReadInvite(ctx context.Context, q db.Querier, token string) (*InviteDetails
 	}
 	var tripID string
 	var expiresAt int64
-	var memberID sql.NullString
-	err := q.QueryRowContext(ctx, `SELECT "trip_id", "expires_at", "member_id" FROM "invites"
-		WHERE "invites"."token" = ?`, token).Scan(&tripID, &expiresAt, &memberID)
+	var memberID, email sql.NullString
+	err := q.QueryRowContext(ctx, `SELECT "trip_id", "expires_at", "member_id", "email" FROM "invites"
+		WHERE "invites"."token" = ?`, token).Scan(&tripID, &expiresAt, &memberID, &email)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if expiresAt < db.NowMS() {
+	if expiresAt <= db.NowMS() || (!memberID.Valid && (email.Valid || isPersonalToken(token))) {
 		return nil, nil
 	}
 	var tripName string
@@ -121,17 +129,18 @@ func ReadInvite(ctx context.Context, q db.Querier, token string) (*InviteDetails
 	if err != nil {
 		return nil, err
 	}
-	details := &InviteDetails{TripID: tripID, TripName: tripName}
+	details := &InviteDetails{TripID: tripID, TripName: tripName, ExpiresAt: expiresAt, Email: email.String}
 	if memberID.Valid && memberID.String != "" {
 		var id, name string
 		err := q.QueryRowContext(ctx, `SELECT "id", "name" FROM "members"
-			WHERE ("members"."id" = ? AND "members"."user_id" IS NULL)`, memberID.String).Scan(&id, &name)
+			WHERE id = ? AND trip_id = ? AND user_id IS NULL AND former_account = 0`, memberID.String, tripID).Scan(&id, &name)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
-		if err == nil {
-			details.MemberID, details.MemberName = &id, &name
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
 		}
+		details.MemberID, details.MemberName = &id, &name
 	}
 	return details, nil
 }
@@ -149,17 +158,46 @@ type Redeemed struct {
 	MemberID *string `json:"memberId"`
 }
 
-// RedeemInvite is redeemInvite(): lets the account in and seats it — in the
-// seat the link names, or as itself when nothing is free to claim. Nil when
-// the token is not live, or when the account was taken out of the trip (a
-// seat with no way in): only the owner lets somebody back. Tokens are not
-// consumed.
-func RedeemInvite(ctx context.Context, q db.Querier, token string, user Joiner) (*Redeemed, error) {
+// Legacy general invitations are 32 base64url characters and may start with p_.
+func isPersonalToken(token string) bool {
+	return len(token) == 32+len(personalPrefix) && strings.HasPrefix(token, personalPrefix)
+}
+
+var errUnavailable = errors.New("invitation unavailable")
+
+// RedeemInvite leaves ordinary group links reusable. For a personal link,
+// the grant, the existing seat and consumption of the token commit together.
+// An unsuccessful claim must not leave even a read grant behind.
+func RedeemInvite(ctx context.Context, sqlDB *sql.DB, token string, user Joiner) (*Redeemed, error) {
+	var out *Redeemed
+	err := db.InTx(ctx, sqlDB, func(tx *sql.Tx) error {
+		var err error
+		out, err = redeem(ctx, tx, token, user)
+		if err == nil && out == nil {
+			return errUnavailable
+		}
+		return err
+	})
+	if errors.Is(err, errUnavailable) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func redeem(ctx context.Context, q db.Querier, token string, user Joiner) (*Redeemed, error) {
 	invite, err := ReadInvite(ctx, q, token)
 	if err != nil || invite == nil {
 		return nil, err
 	}
 
+	// A pre-existing email reservation belongs to that address. New
+	// name-only links are deliberately bearer links, like general links.
+	if invite.Email != "" && !strings.EqualFold(invite.Email, jsstr.Trim(user.Email)) {
+		return nil, nil
+	}
 	seatHere, err := MemberForUser(ctx, q, invite.TripID, user.ID)
 	if err != nil {
 		return nil, err
@@ -168,17 +206,14 @@ func RedeemInvite(ctx context.Context, q db.Querier, token string, user Joiner) 
 	if err != nil {
 		return nil, err
 	}
-	if seatHere != nil && level == AccessNone {
+	if seatHere != nil && (level == AccessNone || invite.MemberID != nil) {
 		return nil, nil
 	}
 	if level == AccessNone && !GrantAccess(ctx, q, invite.TripID, user.ID) {
 		return nil, nil
 	}
 
-	seat, err := MemberForUser(ctx, q, invite.TripID, user.ID)
-	if err != nil {
-		return nil, err
-	}
+	seat := seatHere
 
 	// A link made for one person seats them where they were expected, and a
 	// label that is still the local part of their own address becomes their
@@ -187,8 +222,18 @@ func RedeemInvite(ctx context.Context, q db.Querier, token string, user Joiner) 
 		if seat, err = ClaimMember(ctx, q, invite.TripID, *invite.MemberID, user.ID, true); err != nil {
 			return nil, err
 		}
+		if seat == nil {
+			return nil, nil
+		}
+		result, err := q.ExecContext(ctx, `DELETE FROM invites WHERE trip_id = ? AND member_id = ? AND token = ? AND expires_at > ?`, invite.TripID, seat.ID, token, db.NowMS())
+		if err != nil {
+			return nil, err
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return nil, err
+		}
 		fromAddress, _, _ := strings.Cut(user.Email, "@")
-		if seat != nil && seat.Name == fromAddress {
+		if invite.Email != "" && seat.Name == fromAddress {
 			taken, err := MemberNameTaken(ctx, q, invite.TripID, user.Name, "")
 			if err != nil {
 				return nil, err

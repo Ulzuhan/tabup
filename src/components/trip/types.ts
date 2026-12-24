@@ -30,6 +30,7 @@ export interface TripData {
   id: string;
   name: string;
   kind: TripKind;
+  cover?: import("@/app/groups/model").Cover;
   currency: string;
   createdAt: number;
   version: number;

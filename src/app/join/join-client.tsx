@@ -57,9 +57,9 @@ export function JoinButton({ token, userName }: { token: string; userName: strin
 
   return (
     <>
-      <Button className="h-11 w-full" onClick={join} disabled={busy}>
+      <button className="btn wide" data-action="join" onClick={join} disabled={busy}>
         {busy ? <Loader2 className="size-4 animate-spin" /> : t("join.joinAs", { name: userName })}
-      </Button>
+      </button>
       {error && (
         <p
           role="alert"

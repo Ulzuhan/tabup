@@ -270,6 +270,11 @@ func (s *Server) getTrip(w http.ResponseWriter, r *http.Request) {
 		fail(w, apierr.NotFound, http.StatusNotFound)
 		return
 	}
+	// Personal presentation belongs to the reader, never to the
+	// shared ledger or its version. The response is account-scoped.
+	if pref, err := store.GroupPreference(ctx, s.db, authz.User.ID, id); err == nil && pref != nil && pref.Cover != "" {
+		w.Header().Set("X-TabUp-Cover", pref.Cover)
+	}
 	writeJSON(w, http.StatusOK, view)
 }
 

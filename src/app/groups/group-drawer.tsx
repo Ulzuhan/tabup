@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { useTripData } from "@/components/trip/use-trip-data";
 import { useEntryEditor } from "@/components/trip/use-entry-editor";
-import { NO_FILTERS } from "@/components/trip/expense-filter";
 import { useT as useMessages } from "@/i18n/provider";
 import { useSession } from "@/app/session";
 import { toCents, expenseTotals } from "@/lib/balances";
@@ -67,7 +66,7 @@ export default function GroupDrawer({
   );
   const [shown, setShown] = useState(40);
   const id = current.g.id;
-  const data = useTripData(id, NO_FILTERS, user?.id);
+  const data = useTripData(id, user?.id);
   const { trip, view } = data;
   const editor = useEntryEditor(id, data, refresh);
   const items = useMemo<Entry[]>(() => {
