@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24 — 0.14.1 · Offline handover
+
+- Restore the offline group copy when a browser opens a page through the
+  previous service worker during an update. Pending entries, sign-in and
+  the SQLite schema keep their current formats.
+
 ## 2026-12-24 — 0.14.0 · Group sync and offline recovery
 
 - Keep group balances and the group list up to date across devices. Open
