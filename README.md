@@ -180,7 +180,7 @@ happens when two people claim the same link.
 |  | Read | Add expenses and payments | Change one | Rename, budget, add or remove people, invite, hand over, delete |
 | --- | --- | --- | --- | --- |
 | **Owner** | yes | yes | any | yes |
-| **Member** | yes | yes | the ones they entered, and the ones that say they paid | no |
+| **Member** | yes | yes | entries they created and expenses they paid for | no |
 
 There used to be a third row, and two of these used to be four. "Editor" and "viewer"
 answered a different question from the one anybody asks: being an editor said nothing
@@ -192,16 +192,19 @@ this trip", disagreeing with each other.
 There is one now. **A row in `trip_access` means a seat in `members`, and a seat linked to
 an account means a row in `trip_access`.** What anyone may do follows from the trip
 itself, so nothing is stored per person: the owner keeps the trip, everyone in it adds
-expenses, and each may change the ones they entered. `expenses.created_by` and
-`payments.created_by` are what that last rule reads; a row with no author — anything
-written before the column existed, or left behind by a deleted account — belongs to
-nobody and only the owner may touch it.
+expenses, and each may change the ones they entered. The server checks
+`expenses.created_by` and `payments.created_by`. An expense can also be edited
+by the person who paid for it, even if somebody else typed it.
 
-**Whoever it says paid may change it too**, even if somebody else typed it. Those are
-different people — one person usually holds the phone at the table — and a rule that
-follows only the typist means you cannot correct the record of your own money without
-asking them. A settle-up works the same way: it is a statement about two people, and
-either of them may take it back.
+Only the author or the group owner can correct or void a recorded payment.
+A payment with no remaining author can be revised by its group owner. Each
+change requires a reason and preserves the earlier entry in the
+[payment history](docs/LEDGER.md#payments-and-group-closure). Only the
+current amount contributes to balances.
+
+The owner can close a settled group after reviewing outstanding invitations.
+This invalidates the invitations and makes the ledger read-only. Reopening
+a group restores editing and keeps the old invitation links inactive.
 
 The trip can be **handed to somebody else in it**, which is the way out of the owner
 being a single point of failure. The outgoing owner stays in as an ordinary member,

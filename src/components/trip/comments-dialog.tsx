@@ -39,7 +39,9 @@ export function CommentsDialog({
   tripId,
   expense,
   onChanged,
+  readOnly = false,
 }: {
+  readOnly?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tripId: string;
@@ -93,7 +95,7 @@ export function CommentsDialog({
       setLoaded((current) =>
         current && current.expenseId === expenseId
           ? { ...current, comments: [...current.comments, data.comment] }
-          : current
+          : current,
       );
       setDraft("");
       // The list shows a count next to each expense, and it has just moved.
@@ -121,7 +123,7 @@ export function CommentsDialog({
       setLoaded((current) =>
         current
           ? { ...current, comments: current.comments.filter((c) => c.id !== commentId) }
-          : current
+          : current,
       );
       toast.success(t("comments.deleted"));
       onChanged();
@@ -167,7 +169,7 @@ export function CommentsDialog({
                   <span className="text-[11px] text-muted-foreground">
                     {when.format(new Date(comment.createdAt))}
                   </span>
-                  {comment.mine && (
+                  {!readOnly && comment.mine && (
                     <Button
                       variant="ghost"
                       size="icon"
@@ -186,21 +188,23 @@ export function CommentsDialog({
           </ul>
         )}
 
-        <div className="flex gap-2">
-          <Input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && send()}
-            placeholder={t("comments.placeholder")}
-            maxLength={500}
-            className="h-10 min-w-0 flex-1"
-            aria-label={t("comments.placeholder")}
-          />
-          <Button onClick={send} disabled={busy || !draft.trim()} className="h-10 shrink-0">
-            {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-            <span className="sr-only">{t("comments.send")}</span>
-          </Button>
-        </div>
+        {!readOnly && (
+          <div className="flex gap-2">
+            <Input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && send()}
+              placeholder={t("comments.placeholder")}
+              maxLength={500}
+              className="h-10 min-w-0 flex-1"
+              aria-label={t("comments.placeholder")}
+            />
+            <Button onClick={send} disabled={busy || !draft.trim()} className="h-10 shrink-0">
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+              <span className="sr-only">{t("comments.send")}</span>
+            </Button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

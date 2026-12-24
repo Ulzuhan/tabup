@@ -193,7 +193,7 @@ func tripIsCategory(v any) bool {
 
 // loadTripForWrite is loadTrip() of the expense route: write access, then the trip.
 func (s *Server) loadTripForWrite(w http.ResponseWriter, r *http.Request, id string) (*Authorized, *store.Trip, bool) {
-	authz, ok := s.authorizeTrip(w, r, id, NeedWrite)
+	authz, ok := s.authorizeOpenTrip(w, r, id, NeedWrite)
 	if !ok {
 		return nil, nil, false
 	}
@@ -575,7 +575,7 @@ func (s *Server) deleteExpense(w http.ResponseWriter, r *http.Request) {
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	id := r.PathValue("id")
-	authz, ok := s.authorizeTrip(w, r, id, NeedWrite)
+	authz, ok := s.authorizeOpenTrip(w, r, id, NeedWrite)
 	if !ok {
 		return
 	}
@@ -724,9 +724,26 @@ func (s *Server) addPayment(w http.ResponseWriter, r *http.Request) {
 		if clientID, ok := body.String("clientId"); ok {
 			in.ClientID = tripPtr(clientID)
 		}
+		in.ActorName = user.Name
+		in.ExchangeRate = conv.Rate
+		if body.Has("expectedVersion") || body.Has("method") {
+			if !paymentRevision(w, trip, body) {
+				return nil
+			}
+			method, note, valid := paymentFields(w, body, parsedAmount, parsedDate, nil)
+			if !valid {
+				return nil
+			}
+			if conv.Amount > store.PaymentLimit(trip, fromID, toID, "") {
+				return handleSettlementError(w, store.ErrPaymentLimit)
+			}
+			in.ExpectedVersion = trip.Version
+			in.Method = method
+			in.Note = note
+		}
 		payment, err := store.AddPayment(ctx, s.db, id, in)
 		if err != nil {
-			return err
+			return handleSettlementError(w, err)
 		}
 		if payment == nil {
 			fail(w, apierr.SaveFailed, http.StatusInternalServerError)
@@ -759,7 +776,7 @@ func (s *Server) deletePayment(w http.ResponseWriter, r *http.Request) {
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	id := r.PathValue("id")
-	authz, ok := s.authorizeTrip(w, r, id, NeedWrite)
+	authz, ok := s.authorizeOpenTrip(w, r, id, NeedWrite)
 	if !ok {
 		return
 	}
@@ -773,43 +790,19 @@ func (s *Server) deletePayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	paymentID := tripRowID(body.Raw("paymentId"))
-	check, err := store.AuthorRule(ctx, s.db, "payment", paymentID, id,
-		store.Caller{ID: authz.User.ID, IsOwner: authz.Level == store.AccessOwner})
-	if err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	switch check {
-	case store.AuthorMissing:
-		fail(w, apierr.NotFound, http.StatusNotFound)
-		return
-	case store.AuthorForbidden:
-		fail(w, apierr.AuthorOnly, http.StatusForbidden)
-		return
-	}
-
 	trip, err := store.GetTrip(ctx, s.db, id)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	from, to := "", ""
-	if trip != nil {
-		for _, p := range trip.Payments {
-			if p.ID == paymentID {
-				from, to = p.From, p.To
-			}
-		}
-	}
-	removed, err := store.DeletePayment(ctx, s.db, id, paymentID)
-	if err != nil {
-		s.internalError(w, r, err)
+	if trip == nil || trip.PaymentByID(paymentID) == nil {
+		fail(w, apierr.NotFound, 404)
 		return
 	}
-	if !removed {
-		fail(w, apierr.NotFound, http.StatusNotFound)
+	if body.Has("expectedVersion") && !paymentRevision(w, trip, body) {
 		return
 	}
-	s.logTripActivity(ctx, id, authz.User, "paymentDeleted", tripPtr(tripMemberName(trip, from)+" → "+tripMemberName(trip, to)))
-	writeJSON(w, http.StatusOK, orderedObject{{"success", true}})
+	s.tripCaught(w, r, "DELETE /api/trips/[id]/payment", func() error {
+		return s.revisePayment(ctx, w, r, trip, authz, body, "void", true)
+	})
 }

@@ -24,6 +24,7 @@ type Group struct {
 	PaymentCount int      `json:"paymentCount"`
 	LastAt       int64    `json:"lastAt"`
 	Estimated    bool     `json:"estimated"`
+	ClosedAt     int64    `json:"closedAt,omitempty"`
 	GroupOpen    bool     `json:"groupOpen"`
 }
 
@@ -58,10 +59,11 @@ func LoadGroupOverview(ctx context.Context, sqlDB *sql.DB, userID string) (Group
 func readGroups(ctx context.Context, q db.Querier, userID string) ([]*Group, error) {
 	rows, err := q.QueryContext(ctx, visibleGroups+`
         SELECT t.id, t.name, t.kind, t.currency, t.created_at,
-            COALESCE(t.owner_id = ?1, 0), p.value
+            COALESCE(t.owner_id = ?1, 0), p.value, COALESCE(c.value,0)
         FROM visible v JOIN trips t ON t.id = v.id
         LEFT JOIN app_settings p ON p.key = ?2 || t.id
-        ORDER BY t.created_at DESC, t.id`, userID, readerPrefix(userID))
+        LEFT JOIN app_settings c ON c.key = ?3 || t.id || '.closed'
+        ORDER BY t.created_at DESC, t.id`, userID, readerPrefix(userID), settlementPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +72,7 @@ func readGroups(ctx context.Context, q db.Querier, userID string) ([]*Group, err
 	for rows.Next() {
 		g := &Group{People: []string{}}
 		var pref sql.NullString
-		if err := rows.Scan(&g.ID, &g.Name, &g.Kind, &g.Currency, &g.CreatedAt, &g.Owned, &pref); err != nil {
+		if err := rows.Scan(&g.ID, &g.Name, &g.Kind, &g.Currency, &g.CreatedAt, &g.Owned, &pref, &g.ClosedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}

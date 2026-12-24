@@ -3,9 +3,9 @@ import type { CATEGORIES, Expense, Payment, TripKind } from "@/lib/types";
 import type { TripData, MaybePendingExpense } from "../types";
 import type { Cover } from "@/app/groups/model";
 import { fallbackCover } from "@/app/groups/model";
-import { divideCents, toCents } from "@/lib/balances";
+import { divideCents, toCents, transfers } from "@/lib/balances";
 import { parseMoney } from "@/lib/money-input";
-import type { Key } from "./words";
+import type { Key, Translator } from "./words";
 export const CurrencyContext = createContext("EUR");
 export type Currency = string;
 export type Category = (typeof CATEGORIES)[number]["id"];
@@ -38,7 +38,33 @@ export type Item = {
   weights: [string, number][];
   ticket?: Ticket;
 };
+export const methods = ["bank", "cash", "otherMethod"] as const;
+export type Method = (typeof methods)[number] | "unspecified";
+export type Recorded = Omit<Payment, "method"> & {
+  method: Method;
+  quote?: number;
+  sender?: string;
+  recipient?: string;
+};
+export type Source = { key: Key } | { text: string };
+export function label(src: Source | string | undefined, t: Translator) {
+  if (!src || typeof src === "string") return src ?? "";
+  return "key" in src ? t(src.key) : src.text;
+}
+type Stamp = { by: string; at: number; reason?: Source };
+export type PaymentEvent = Stamp & {
+  action: "register" | "correct" | "void";
+  value: Recorded;
+  legacy?: boolean;
+};
+export type GroupEvent = Stamp & { action: "closeGroup" | "reopen" };
 export type Group = {
+  version: number;
+  owner: boolean;
+  closedAt?: number;
+  pendingInvites: number;
+  log: (PaymentEvent | GroupEvent)[];
+  syncing: boolean;
   id: string;
   name: string;
   kind: TripKind;
@@ -46,7 +72,7 @@ export type Group = {
   currency: string;
   people: Member[];
   items: Item[];
-  payments: Payment[];
+  payments: Recorded[];
 };
 export const afterDay = (offset = 0, now = new Date()) =>
   new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + offset))
@@ -74,7 +100,16 @@ export const receiptFor = (tripId: string, file: string): Ticket => ({
 });
 export const splitWeights = (e: Expense): [string, number][] =>
   e.splitAmong.map((id) => [id, e.splitShares?.[id] ?? 1]);
-export const shares = (item: Item) => divideCents(item.base, splitWeights(item.raw), "ledger");
+// Item and group snapshots are immutable. Reuse the exact integer split while
+// editing a payment instead of dividing every expense again on each keystroke.
+const shareCache = new WeakMap<Item, Record<string, number>>();
+export function shares(item: Item) {
+  const loaded = shareCache.get(item);
+  if (loaded) return loaded;
+  const parts = divideCents(item.base, splitWeights(item.raw), "ledger");
+  shareCache.set(item, parts);
+  return parts;
+}
 
 export function asItem(tripId: string, e: MaybePendingExpense): Item {
   const original = splitWeights(e);
@@ -117,8 +152,50 @@ export function asGroup(
   trip: TripData,
   view?: { expenses: MaybePendingExpense[]; payments: Payment[] } | null,
 ): Group {
+  const active = (view ?? trip).payments;
+  const permissions = new Map(active.map((p) => [p.id, p.mine]));
+  const record = (p: Payment, sender?: string, recipient?: string): Recorded => ({
+    ...p,
+    method: p.method ?? "unspecified",
+    sender,
+    recipient,
+    quote: p.currency === trip.currency ? 1 : p.exchangeRate,
+    mine: permissions.get(p.id) === true,
+  });
+  const payments = active.map((p) => record(p));
+  const log: Group["log"] = [];
+  const known = new Set<string>();
+  const legacy = (value: Recorded): PaymentEvent => ({
+    value,
+    action: "register",
+    at: 0,
+    by: "",
+    legacy: true,
+  });
+  for (const e of trip.settlementHistory ?? []) {
+    const stamp = { at: e.at, by: e.actor };
+    if ("value" in e) {
+      if (e.original) log.push(legacy(record(e.original, e.originalSender, e.originalRecipient)));
+      known.add(e.value.id);
+      log.push({
+        ...stamp,
+        action: e.action,
+        value: record(e.value, e.sender, e.recipient),
+        reason: e.detail ? { text: e.detail } : e.reason ? { key: e.reason } : undefined,
+      });
+    } else log.push({ ...stamp, action: e.action });
+  }
+  // Do not invent a creation timestamp, method or author for pre-history records.
+  const unlogged = payments.filter((p) => !known.has(p.id)).map(legacy);
+  const items = (view ?? trip).expenses.map((e) => asItem(trip.id, e));
   return {
     id: trip.id,
+    version: trip.version,
+    owner: trip.access === "owner",
+    closedAt: trip.closedAt,
+    pendingInvites: trip.pendingInvites ?? 0,
+    log: [...unlogged, ...log],
+    syncing: items.some((x) => x.pending) || payments.some((p) => p.pending),
     name: trip.name,
     kind: trip.kind,
     cover: trip.cover || fallbackCover(trip),
@@ -129,14 +206,22 @@ export function asGroup(
       linked: !!m.userId,
       removed: !!m.userId && m.inTrip === false,
     })),
-    items: (view ?? trip).expenses.map((e) => asItem(trip.id, e)),
-    payments: (view ?? trip).payments,
+    items,
+    payments,
   };
 }
 
 // Each allocation is computed once per expense, in its saved order.
 // The same rule is used for previews, statements and the offline queue.
+const books = new WeakMap<Group, ReturnType<typeof computeBook>>();
 export function bookValue(g: Group) {
+  const previous = books.get(g);
+  if (previous) return previous;
+  const value = computeBook(g);
+  books.set(g, value);
+  return value;
+}
+function computeBook(g: Group) {
   const info = g.people.map((m) => ({ ...m, paid: 0, share: 0, cashflow: 0, balance: 0 }));
   const index = new Map(info.map((row) => [row.id, row]));
   let total = 0;
@@ -164,5 +249,12 @@ export function bookValue(g: Group) {
     pendingRate &&
     !g.items.some((x) => !x.raw.awaitingRate) &&
     !g.payments.some((x) => !x.awaitingRate);
-  return { total, info, pendingRate, rateOnly, byId: (id: string) => index.get(id) };
+  return {
+    total,
+    info,
+    due: transfers(info),
+    pendingRate,
+    rateOnly,
+    byId: (id: string) => index.get(id),
+  };
 }

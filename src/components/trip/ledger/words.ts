@@ -1,3 +1,4 @@
+import { settlementWords } from "./payment-words";
 export const langs = ["es", "en", "fr", "de"] as const;
 export type Lang = (typeof langs)[number];
 export const locale: Record<Lang, string> = {
@@ -91,9 +92,8 @@ export const words = {
     "Seuls l’auteur, la personne qui a payé et le propriétaire peuvent modifier cette dépense.",
     "Nur wer die Ausgabe erfasst oder bezahlt hat und der Gruppeninhaber können sie bearbeiten.",
   ],
-  payments: ["Pagos", "Payments", "Paiements", "Zahlungen"],
+  ...settlementWords,
   stats: ["Resumen", "Summary", "Bilan", "Übersicht"],
-  activityLog: ["Actividad", "Activity", "Activité", "Aktivität"],
   browse: [
     "Ver todos los grupos",
     "See all groups",

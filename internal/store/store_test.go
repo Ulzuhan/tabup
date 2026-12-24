@@ -181,7 +181,14 @@ func TestAuthorRule(t *testing.T) {
 	p := must[*Payment](t)(AddPayment(ctx, sqlDB, trip.ID, PaymentInput{
 		From: b, To: a, Amount: 5, Currency: "EUR", AmountBase: 5, RateAvailable: true, Date: 1, CreatedBy: cris,
 	}))
-	for caller, want := range map[string]AuthorCheck{cris: AuthorOK, bea: AuthorOK, ana: AuthorOK, "x": AuthorForbidden} {
+	// Corrections and voids use the author or group owner, not either party.
+	if got := must[AuthorCheck](t)(AuthorRule(ctx, sqlDB, "payment", p.ID, trip.ID, Caller{ID: ana, IsOwner: true})); got != AuthorOK {
+		t.Fatal("owner must retain access", got)
+	}
+	if got := must[AuthorCheck](t)(AuthorRule(ctx, sqlDB, "payment", p.ID, other.ID, Caller{ID: ana, IsOwner: true})); got != AuthorMissing {
+		t.Fatal("payment accessible outside its group", got)
+	}
+	for caller, want := range map[string]AuthorCheck{cris: AuthorOK, bea: AuthorForbidden, ana: AuthorForbidden, "x": AuthorForbidden} {
 		if got := must[AuthorCheck](t)(AuthorRule(ctx, sqlDB, "payment", p.ID, trip.ID, Caller{ID: caller})); got != want {
 			t.Errorf("payment by %s: %s, want %s", caller, got, want)
 		}

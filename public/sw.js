@@ -47,9 +47,11 @@ self.addEventListener("install", (event) => {
 });
 
 // Invitations may contain the invited person's balance. Receipts are
-// participant-only photos. Neither is an offline page or a cached API read.
+// participant-only photos. Payment instructions and downloaded reports
+// also stay out of offline pages and cached API reads.
 const privateView = url => url.pathname.startsWith("/join/") ||
-  /^\/api\/trips\/[^/]+\/receipt\/?$/.test(url.pathname);
+  /^\/api\/account\/export\/?$/.test(url.pathname) ||
+  /^\/api\/trips\/[^/]+\/(?:receipt|pay-to|export)\/?$/.test(url.pathname);
 async function forgetPrivateViews() {
   for (const name of [SHELL,DATA]) {
     const cache=await caches.open(name);

@@ -64,7 +64,8 @@ export function Invitations({
   onShare: () => void;
   refresh: () => Promise<void>;
 }) {
-  const { g, owner, page, pop } = usePanel(),
+  const { g, owner: ownsGroup, page, pop } = usePanel(),
+    owner = ownsGroup && !g.closedAt,
     { t } = useLocale(),
     serverError = useServerError();
   const [links, setLinks] = useState<Reservations>(),
@@ -200,7 +201,7 @@ function People({
                   {ledger.rateOnly ? "—" : money(p.balance, g.currency, true)}
                 </strong>
               </button>
-              {owner && (waiting || links?.available.includes(p.id)) ? (
+              {owner && !g.closedAt && (waiting || links?.available.includes(p.id)) ? (
                 <button
                   className="btn outline slim"
                   onClick={() => pop({ type: "invite", id: p.id })}
@@ -228,20 +229,32 @@ function People({
             <UsersRound size={29} />
           </span>
         </div>
-        <h2>{t(owner ? "linkGuide" : "permission")}</h2>
-        <p>{t(owner ? "linkPolicy" : "noAccount")}</p>
-        <div className="support">
-          <button className="link" onClick={onManage}>
-            <Settings size={16} />
-            {legacy("trip.manage")}
-          </button>
-          {owner && (
-            <button className="link muted" onClick={onShare}>
-              <Share2 size={16} />
-              {t("generalLink")}
+        {g.closedAt ? (
+          <>
+            <h2>{t("closedGroup")}</h2>
+            <p>{t("closedHint")}</p>
+            <button className="link" onClick={() => go({ tab: "payments", step: "report" })}>
+              {t("seeReport")}
             </button>
-          )}
-        </div>
+          </>
+        ) : (
+          <>
+            <h2>{t(owner ? "linkGuide" : "permission")}</h2>
+            <p>{t(owner ? "linkPolicy" : "noAccount")}</p>
+            <div className="support">
+              <button className="link" onClick={onManage}>
+                <Settings size={16} />
+                {legacy("trip.manage")}
+              </button>
+              {owner && (
+                <button className="link muted" onClick={onShare}>
+                  <Share2 size={16} />
+                  {t("generalLink")}
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </aside>
     </div>
   );

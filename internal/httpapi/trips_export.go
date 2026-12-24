@@ -22,7 +22,7 @@ import (
 
 // tripCSVFormulaRE: a leading =, +, -, @, tab or CR makes a spreadsheet read a
 // cell as a formula.
-var tripCSVFormulaRE = regexp.MustCompile(`^[=+\-@\t\r]`)
+var tripCSVFormulaRE = regexp.MustCompile(`^[\s\p{Z}\p{C}]*[=+\-@\t\r\n＝＋－＠]`)
 
 // tripCSVCell is safe(): quoted, quotes doubled, and a would-be formula turned
 // into text with a leading apostrophe.
@@ -49,6 +49,7 @@ func tripCSVFilename(tripName string) string {
 // GET /api/trips/{id}/export: every section — summary, expenses with one
 // column per person, payments, balances, who pays whom.
 func (s *Server) exportTrip(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	defer s.lockTrips(false)()
 	id := r.PathValue("id")
 	if _, ok := s.authorizeTrip(w, r, id, NeedRead); !ok {
@@ -208,6 +209,7 @@ type accountExport struct {
 // GET /api/account/export: everything of yours, in one file — the trips you
 // can open, whole, and your recurring costs. Not the receipt photos.
 func (s *Server) exportAccount(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	defer s.lockTrips(false)()
 	ctx := r.Context()
 	user, ok := s.currentUser(w, r)
@@ -238,6 +240,9 @@ func (s *Server) exportAccount(w http.ResponseWriter, r *http.Request) {
 			}
 			if trip == nil {
 				continue
+			}
+			if err := store.AttachHistory(ctx, s.db, trip); err != nil {
+				return err
 			}
 			activity, err := store.ReadActivity(ctx, s.db, t.ID, 500)
 			if err != nil {

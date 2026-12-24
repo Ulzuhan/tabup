@@ -139,14 +139,15 @@ export function calculateBalances(trip: Ledger): Balance[] {
  * still counts: it is somebody's, and the alternative is a balance nobody can clear.
  */
 export function calculateSettlements(trip: Trip, balances = calculateBalances(trip)): Settlement[] {
-  const settlements: Settlement[] = [];
+  return transfers(balances.map(b => ({ id: b.memberId, balance: toCents(b.balance) })))
+    .map(({ from, to, cents }) => ({ from, to, amount: toAmount(cents) }));
+}
 
-  const creditors = balances
-    .filter((b) => toCents(b.balance) > 0)
-    .map((b) => ({ id: b.memberId, cents: toCents(b.balance) }));
-  const debtors = balances
-    .filter((b) => toCents(b.balance) < 0)
-    .map((b) => ({ id: b.memberId, cents: -toCents(b.balance) }));
+// The tab, correction preview and legacy views use the same ordering, down to the last cent.
+export function transfers(rows: ReadonlyArray<{id: string; balance: number}>) {
+  const settlements: {from:string;to:string;cents:number}[] = [];
+  const creditors = rows.filter(b => b.balance > 0).map(b => ({ id: b.id, cents: b.balance }));
+  const debtors = rows.filter(b => b.balance < 0).map(b => ({ id: b.id, cents: -b.balance }));
 
   // Biggest first: the largest debt and the largest credit cancel each other out in one
   // transfer, which is what keeps the list short.
@@ -162,7 +163,7 @@ export function calculateSettlements(trip: Trip, balances = calculateBalances(tr
       settlements.push({
         from: debtors[i].id,
         to: creditors[j].id,
-        amount: toAmount(cents),
+        cents,
       });
     }
     debtors[i].cents -= cents;

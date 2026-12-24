@@ -26,7 +26,32 @@ export interface EnrichedBalance {
   emoji: string;
 }
 
+type AuditStamp = { at: number; actor: string };
+export type SettlementEvent = AuditStamp &
+  (
+    | {
+        action: "register" | "correct" | "void";
+        value: Payment;
+        sender: string;
+        recipient: string;
+        original?: Payment;
+        originalSender?: string;
+        originalRecipient?: string;
+        reason?:
+          | "amountMistake"
+          | "personMistake"
+          | "detailsMistake"
+          | "duplicatePayment"
+          | "notPaid"
+          | "otherReason";
+        detail?: string;
+      }
+    | { action: "closeGroup" | "reopen" }
+  );
 export interface TripData {
+  closedAt?: number;
+  settlementHistory?: SettlementEvent[];
+  pendingInvites?: number;
   id: string;
   name: string;
   kind: TripKind;
@@ -61,5 +86,4 @@ export interface TripData {
 export type MaybePendingExpense = Expense | (Expense & { pending: true });
 
 /** Looking a member up by id is what every section below does with the member list. */
-export const memberLookup = (members: Member[]) => (id: string) =>
-  members.find((m) => m.id === id);
+export const memberLookup = (members: Member[]) => (id: string) => members.find((m) => m.id === id);

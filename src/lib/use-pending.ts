@@ -6,7 +6,7 @@ import type { Expense, Payment, Trip } from "@/lib/types";
 import { useT } from "@/i18n/provider";
 import { calculateBalances, calculateSettlements, expenseTotal } from "@/lib/balances";
 import {
-  flushQueue,
+  flushQueue, needsRateReview,
   pendingFor,
   STUCK_AFTER,
   subscribeToQueue,
@@ -100,6 +100,9 @@ export function mergePending(trip: Trip, pending: PendingWrite[]) {
   let awaitingRate = false;
   for (const write of pending) {
     if ((write.kind === "expense" ? expenseKeys : paymentKeys).has(write.clientId)) continue;
+    // Once a reviewed amount is challenged by the server, keep its
+    // draft on the device but show the current ledger, without that amount.
+    if(write.kind==="payment" && needsRateReview(write)) continue;
     const body = write.body;
     const currency = String(body.currency ?? trip.currency);
     const foreign = currency !== trip.currency;
@@ -126,7 +129,7 @@ export function mergePending(trip: Trip, pending: PendingWrite[]) {
       });
     } else {
       pendingPayments.push({
-        ...common, from: String(body.from ?? ""), to: String(body.to ?? ""),
+        ...common, method:body.method as Payment["method"], from: String(body.from ?? ""), to: String(body.to ?? ""),
       });
     }
   }

@@ -93,7 +93,10 @@ export interface Expense {
   comments?: number;
 }
 
+export type PaymentMethod = "bank" | "cash" | "otherMethod";
 export interface Payment {
+  method?: PaymentMethod;
+  exchangeRate?: number;
   id: string;
   clientId?: string;
   pending?: boolean;

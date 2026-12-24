@@ -81,10 +81,25 @@ func (s *Server) replayEntry(w http.ResponseWriter, r *http.Request, trip *store
 		return true
 	}
 	if row == "" {
+		if payment {
+			retired, err := store.VoidedClient(r.Context(), s.db, trip.ID, key)
+			if err != nil {
+				s.internalError(w, r, err)
+				return true
+			}
+			if retired {
+				fail(w, apierr.EntryChanged, http.StatusConflict)
+				return true
+			}
+		}
 		return false
 	}
 	if author == user {
 		if payment {
+			if err := store.AttachHistory(r.Context(), s.db, trip); err != nil {
+				s.internalError(w, r, err)
+				return true
+			}
 			for _, p := range trip.Payments {
 				if p.ID == row {
 					writeJSON(w, http.StatusOK, p)
