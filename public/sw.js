@@ -280,6 +280,24 @@ function unavailable(request, page) {
     },
   );
 }
+// A deployed page can still be controlled by v5. It asks for a full
+// response unless a compatible worker can keep the matching snapshot.
+async function conditionalRead(request) {
+  const revision = request.headers.get("X-TabUp-If-Saved");
+  if (!revision) return request;
+  const cached = await caches.match(request, { cacheName: DATA }).catch(() => null);
+  if (
+    !cached ||
+    cached.headers.get(ACCOUNT) !== request.headers.get(ACCOUNT) ||
+    cached.headers.get("X-TabUp-Revision") !== revision
+  )
+    return request;
+  const headers = new Headers(request.headers);
+  headers.delete("X-TabUp-If-Saved");
+  headers.set("X-TabUp-Revision", revision);
+  return new Request(request, { headers });
+}
+
 async function network(request, page) {
   const url = new URL(request.url);
   const start = epoch;
@@ -288,7 +306,7 @@ async function network(request, page) {
   const cachedOnly = !page && !fresh && request.headers.get("X-TabUp-Cached-Only") === "1";
   let response;
   try {
-    if (!cachedOnly) response = await fetch(request);
+    if (!cachedOnly) response = await fetch(page || fresh ? request : await conditionalRead(request));
   } catch {
     /* A real disconnect and a temporary gateway error can both use the saved view. */
   }
@@ -337,6 +355,24 @@ self.addEventListener("fetch", (event) => {
   else if (!url.search && safeRead(url.pathname)) event.respondWith(network(request, false));
 });
 
+// A new controller might already have taken over by the time the page
+// starts. Fill gaps only. Never replace an existing view with a second read.
+async function warmSnapshot(url, endpoint, account) {
+  const start = epoch;
+  const page = cleanPage(url);
+  const cache = await caches.open(DATA);
+  const has = async (key) => (await cache.match(key))?.headers.get(ACCOUNT) === account;
+  if (!(await has(page)) && start === epoch) {
+    await network(new Request(page, { headers: { [ACCOUNT]: account } }), true);
+  }
+  if (!(await has(endpoint)) && start === epoch && (await reader(cache)) === account) {
+    await network(
+      new Request(endpoint, { headers: { [ACCOUNT]: account, "X-TabUp-Revision": "*" } }),
+      false,
+    );
+  }
+}
+
 self.addEventListener("message", (event) => {
   if (event.data?.type === "tabup-session-changed") {
     event.waitUntil(
@@ -364,11 +400,7 @@ self.addEventListener("message", (event) => {
   event.waitUntil(
     Promise.allSettled([
       ...paths.map((path) => staticFile(new Request(path))),
-      network(new Request(cleanPage(url), { headers: { [ACCOUNT]: account } }), true),
-      network(
-        new Request(endpoint, { headers: { [ACCOUNT]: account, "X-TabUp-Revision": "*" } }),
-        false,
-      ),
+      warmSnapshot(url, endpoint, account),
     ]),
   );
 });

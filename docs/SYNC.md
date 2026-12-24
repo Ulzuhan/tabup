@@ -80,6 +80,13 @@ receipt uploads require connectivity.
 
 ## Offline copies and release checks
 
+On a controlled page, TabUp requests a full response (`X-TabUp-Revision: *`)
+and carries its in-memory revision in `X-TabUp-If-Saved`. The v6 worker forwards
+the revision only if it has the matching response for that account. Older workers
+can store an empty 204 as the new group, so they continue to receive full responses.
+A new worker can take control before React mounts. The page checks the current
+controller as well as future controller changes to fill any missing offline files.
+
 The v6 service worker keeps a shell and the last authenticated reader's snapshots in
 separate caches. It only retains the home, ledger and recurring-cost pages and their
 matching, unpaginated read endpoints. Photo bytes, payment instructions, invitations,
@@ -100,7 +107,12 @@ For a release, compare the exact contents and response headers of `/sw.js` on th
 host and at the origin. Check a browser already controlled by v5 and one with a clean
 profile. An existing tab must load the new application before it uses the new queue
 logic. Exercise a queued entry, an interrupted confirmation and a real offline reload
-with test accounts. Keep the full SQLite database, including `app_settings`, and receipt
+with test accounts. For the transition test, keep serving the previous worker
+while loading the new interface. Wait for a foreground refresh on an unchanged
+group, disconnect and reload. Confirm that the group opens, then update the
+worker, stop the server and reload again. Both views should retain the entries.
+
+Keep the full SQLite database, including `app_settings`, and receipt
 files together. If a rollback to 0.13.0 is required, suspend writes while validating
 the old client and recovering pending entries. That version can read the data but
 cannot enforce the new deletion markers or the new queue rules.
