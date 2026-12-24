@@ -178,6 +178,9 @@ type Expense struct {
 // Payment is a settle-up as getTrip() returns it. Mine is attached per reader
 // by GET /api/trips/{id}.
 type Payment struct {
+	Method        string  `json:"method,omitempty"`
+	ExchangeRate  float64 `json:"exchangeRate,omitempty"`
+	logged        bool
 	ID            string  `json:"id"`
 	From          string  `json:"from"`
 	To            string  `json:"to"`
@@ -194,16 +197,18 @@ type Payment struct {
 
 // Trip is getTrip(): a trip with everything in it nested.
 type Trip struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Kind      string    `json:"kind"`
-	Currency  string    `json:"currency"`
-	Budget    *float64  `json:"budget"`
-	CreatedAt int64     `json:"createdAt"`
-	Version   int64     `json:"version"`
-	Members   []Member  `json:"members"`
-	Expenses  []Expense `json:"expenses"`
-	Payments  []Payment `json:"payments"`
+	ClosedAt  int64             `json:"closedAt,omitempty"`
+	History   []SettlementEvent `json:"settlementHistory,omitempty"`
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Kind      string            `json:"kind"`
+	Currency  string            `json:"currency"`
+	Budget    *float64          `json:"budget"`
+	CreatedAt int64             `json:"createdAt"`
+	Version   int64             `json:"version"`
+	Members   []Member          `json:"members"`
+	Expenses  []Expense         `json:"expenses"`
+	Payments  []Payment         `json:"payments"`
 
 	// OwnerID is not part of the JSON (getTrip() never sent it).
 	OwnerID *string `json:"-"`
@@ -342,6 +347,10 @@ func GetTrip(ctx context.Context, q db.Querier, id string) (*Trip, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	t.ClosedAt, err = ClosedAt(ctx, q, id)
 	if err != nil {
 		return nil, err
 	}

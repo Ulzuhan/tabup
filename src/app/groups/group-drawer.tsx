@@ -16,23 +16,8 @@ import { useEntryEditor } from "@/components/trip/use-entry-editor";
 import { useT as useMessages } from "@/i18n/provider";
 import { useSession } from "@/app/session";
 import { toCents, expenseTotals } from "@/lib/balances";
-import {
-  art,
-  describe,
-  expenseLabel,
-  personCount,
-  type Entry,
-  type Row,
-} from "./model";
-import {
-  Avatar,
-  Dialog,
-  Due,
-  Flag,
-  HideAmounts,
-  LedgerItem,
-  Money,
-} from "./ui";
+import { art, describe, expenseLabel, personCount, type Entry, type Row } from "./model";
+import { Avatar, Dialog, Due, Flag, HideAmounts, LedgerItem, Money } from "./ui";
 import { useT } from "./i18n";
 
 interface Props {
@@ -72,9 +57,7 @@ export default function GroupDrawer({
   const items = useMemo<Entry[]>(() => {
     if (!view || !trip || initial !== "transactions") return [];
     const names = new Map(trip.members.map((m) => [m.id, m.name]));
-    const common = (
-      e: (typeof view.expenses)[number] | (typeof view.payments)[number],
-    ) => ({
+    const common = (e: (typeof view.expenses)[number] | (typeof view.payments)[number]) => ({
       groupId: trip.id,
       date: e.date,
       amount: e.amount,
@@ -135,6 +118,7 @@ export default function GroupDrawer({
   });
   const row = describe({
     ...current.g,
+    closedAt: trip.closedAt,
     name: trip.name,
     people: trip.members.map((m) => m.name),
     kind: trip.kind,
@@ -147,13 +131,7 @@ export default function GroupDrawer({
   });
   const { g } = row;
   return (
-    <Dialog
-      title={trip.name}
-      testid="group"
-      kind="drawer"
-      close={close}
-      back={back}
-    >
+    <Dialog title={trip.name} testid="group" kind="drawer" close={close} back={back}>
       <div className="group-detail">
         {failure && (
           <p className="error" role="alert">
@@ -161,9 +139,7 @@ export default function GroupDrawer({
           </p>
         )}
         {data.stale && <p className="status-note">{t("offline")}</p>}
-        {!!data.pending.length && (
-          <p className="status-note">{t("unsynced")}</p>
-        )}
+        {!!data.pending.length && <p className="status-note">{t("unsynced")}</p>}
         <img className="detail-art" alt="" src={art(g.cover)} />
         <div className="detail-info">
           <span>
@@ -187,19 +163,14 @@ export default function GroupDrawer({
         </div>
         <div className="detail-totals">
           <div>
-            <span>
-              {view.awaitingRate ? message("ledger.priced") : t("total")}
-            </span>
+            <span>{view.awaitingRate ? message("ledger.priced") : t("total")}</span>
             {view.awaitingRate && !view.pricedExpenses.length ? (
               "—"
             ) : (
               <Money value={toCents(view.totalExpenses)} code={g.currency} />
             )}
           </div>
-          <Due
-            row={row}
-            pending={view.awaitingRate ? "ratePending" : undefined}
-          />
+          <Due row={row} pending={view.awaitingRate ? "ratePending" : undefined} />
         </div>
         {view.awaitingRate && (
           <p className="hint" role="status">
@@ -210,12 +181,7 @@ export default function GroupDrawer({
         {mine < 0 && <p className="status-note">{t("selectSeat")}</p>}
         <div className="detail-tabs">
           {(["overview", "transactions"] as const).map((k) => (
-            <button
-              data-detail={k}
-              aria-pressed={initial === k}
-              key={k}
-              onClick={() => viewTab(k)}
-            >
+            <button data-detail={k} aria-pressed={initial === k} key={k} onClick={() => viewTab(k)}>
               {t(k)}
             </button>
           ))}
@@ -234,24 +200,11 @@ export default function GroupDrawer({
                         {i === mine && <small> · {t("you")}</small>}
                       </strong>
                       <small>
-                        {t("paid")}{" "}
-                        <Money code={g.currency} value={toCents(b.totalPaid)} />{" "}
-                        · {t("share")}{" "}
-                        <Money
-                          code={g.currency}
-                          value={toCents(b.totalShare)}
-                        />
+                        {t("paid")} <Money code={g.currency} value={toCents(b.totalPaid)} /> ·{" "}
+                        {t("share")} <Money code={g.currency} value={toCents(b.totalShare)} />
                       </small>
                     </span>
-                    <span
-                      className={
-                        balance > 0
-                          ? "incoming"
-                          : balance < 0
-                            ? "outgoing"
-                            : "even"
-                      }
-                    >
+                    <span className={balance > 0 ? "incoming" : balance < 0 ? "outgoing" : "even"}>
                       <Money value={toCents(balance)} sign code={g.currency} />
                     </span>
                   </div>
@@ -263,15 +216,12 @@ export default function GroupDrawer({
                 <div className="group-pending">
                   <span>{t("leftForGroup")}</span>
                   <Money
-                    value={settle.reduce(
-                      (sum, item) => sum + toCents(item.amount),
-                      0,
-                    )}
+                    value={settle.reduce((sum, item) => sum + toCents(item.amount), 0)}
                     code={g.currency}
                   />
                 </div>
                 <h3>{t("transfers")}</h3>
-                {hidden && !g.archived && (
+                {hidden && !g.closedAt && !g.archived && (
                   <button type="button" className="reveal" onClick={toggleMask}>
                     <Eye size={17} />
                     {t("showForPayment")}
@@ -282,6 +232,7 @@ export default function GroupDrawer({
                     recipient = trip.members.findIndex((m) => m.id === to);
                   const editable =
                     !hidden &&
+                    !g.closedAt &&
                     !g.archived &&
                     (g.owned || payer === mine || recipient === mine);
                   return (
@@ -290,11 +241,17 @@ export default function GroupDrawer({
                       data-action="settle"
                       disabled={!editable}
                       key={from + to}
-                      onClick={() => editor.openSettle({ from, to, amount })}
+                      onClick={() =>
+                        location.assign(
+                          "/trip/" +
+                            trip.id +
+                            "?" +
+                            new URLSearchParams({ tab: "payments", step: "pay", from, to }),
+                        )
+                      }
                     >
                       <span>
-                        {g.people[payer]} <ArrowRight size={15} />{" "}
-                        {g.people[recipient]}
+                        {g.people[payer]} <ArrowRight size={15} /> {g.people[recipient]}
                       </span>
                       <Money value={toCents(amount)} code={g.currency} />
                       {editable && (
@@ -314,9 +271,7 @@ export default function GroupDrawer({
             ) : (
               <div className="hint clear-message">
                 <Check size={16} />
-                {view.expenses.length + view.payments.length
-                  ? t("allClear")
-                  : t("noExpenses")}
+                {view.expenses.length + view.payments.length ? t("allClear") : t("noExpenses")}
               </div>
             )}
           </>
@@ -326,10 +281,7 @@ export default function GroupDrawer({
               <LedgerItem key={entry.key} entry={entry} row={row} />
             ))}
             {shown < items.length && (
-              <button
-                className="secondary"
-                onClick={() => setShown((n) => n + 40)}
-              >
+              <button className="secondary" onClick={() => setShown((n) => n + 40)}>
                 {t("moreActivity")}
               </button>
             )}
@@ -353,15 +305,22 @@ export default function GroupDrawer({
             </>
           ) : (
             <>
-              <button
-                className="primary"
-                data-action="add-expense"
-                disabled={editor.busy}
-                onClick={editor.openNewExpense}
-              >
-                <Plus size={17} />
-                {t("addExpense")}
-              </button>
+              {g.closedAt ? (
+                <a className="primary" href={"/trip/" + trip.id + "?tab=payments&step=report"}>
+                  {t("statement")}
+                  <ArrowUpRight size={16} />
+                </a>
+              ) : (
+                <button
+                  className="primary"
+                  data-action="add-expense"
+                  disabled={editor.busy}
+                  onClick={editor.openNewExpense}
+                >
+                  <Plus size={17} />
+                  {t("addExpense")}
+                </button>
+              )}
               <button
                 className="icon-btn secondary"
                 aria-label={t("archiveIt")}

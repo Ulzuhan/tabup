@@ -242,6 +242,7 @@ type tripSettlementView struct {
 }
 
 type tripView struct {
+	PendingInvites int `json:"pendingInvites,omitempty"`
 	store.Trip
 	Balances      []tripBalanceView    `json:"balances"`
 	Settlements   []tripSettlementView `json:"settlements"`
@@ -283,6 +284,9 @@ func (s *Server) tripView(ctx context.Context, id string, authz *Authorized) (*t
 	if err != nil || trip == nil {
 		return nil, err
 	}
+	if err := store.AttachHistory(ctx, s.db, trip); err != nil {
+		return nil, err
+	}
 	maths := trip.Maths()
 	view := &tripView{Trip: *trip, Balances: []tripBalanceView{}, Settlements: []tripSettlementView{}}
 
@@ -320,6 +324,9 @@ func (s *Server) tripView(ctx context.Context, id string, authz *Authorized) (*t
 
 	emails := map[string]string{}
 	if isOwner {
+		if view.PendingInvites, err = store.PendingInvites(ctx, s.db, id); err != nil {
+			return nil, err
+		}
 		if emails, err = store.MemberEmails(ctx, s.db, id); err != nil {
 			return nil, err
 		}
@@ -361,7 +368,7 @@ func (s *Server) tripView(ctx context.Context, id string, authz *Authorized) (*t
 	for i, p := range trip.Payments {
 		key, author := writtenPayments[p.ID]
 		p.ClientID = key
-		mine := isOwner || author || (you != nil && (p.From == you.ID || p.To == you.ID))
+		mine := isOwner || author
 		p.Mine = &mine
 		view.Payments[i] = p
 	}
@@ -387,7 +394,7 @@ func (s *Server) deleteTrip(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.lockTrips(true)()
 	id := r.PathValue("id")
-	if _, ok := s.authorizeTrip(w, r, id, NeedOwn); !ok {
+	if _, ok := s.authorizeOpenTrip(w, r, id, NeedOwn); !ok {
 		return
 	}
 	deleted, err := store.DeleteTrip(r.Context(), s.db, id)
@@ -441,6 +448,13 @@ func (s *Server) patchTrip(ctx context.Context, w http.ResponseWriter, r *http.R
 	body, ok := jsonBody(r)
 	if !ok {
 		fail(w, apierr.BadJSON, http.StatusBadRequest)
+		return nil
+	}
+	if body.Has("settlement") {
+		return s.settlementAction(ctx, w, r, trip, authz, body)
+	}
+	if trip.ClosedAt != 0 {
+		closedError(w)
 		return nil
 	}
 	if !isOwner {

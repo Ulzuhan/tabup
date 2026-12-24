@@ -355,6 +355,15 @@ func convertCents(amount, from, to float64) float64 {
 	return result/100 + 0
 }
 
+// AtRecordedRate reuses the rate stored with a payment rather than a new
+// market price. The caller has already checked the recorded rate is positive.
+func AtRecordedRate(amount, rate float64) float64 {
+	if !validRate(rate) {
+		return 0
+	}
+	return convertCents(amount, rate, 1)
+}
+
 // RoundAmount supports existing API clients that send fractions of a cent.
 func RoundAmount(amount float64) float64 { return convertCents(amount, 1, 1) }
 func roundCents(n float64) float64       { return RoundAmount(n) }

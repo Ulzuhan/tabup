@@ -34,6 +34,7 @@ export type Preferences = {
   archived: boolean;
 };
 export type Summary = Preferences & {
+  closedAt?:number;
   id: string;
   name: string;
   currency: string;

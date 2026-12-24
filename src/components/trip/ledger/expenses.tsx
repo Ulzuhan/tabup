@@ -184,10 +184,12 @@ function Details({ x }: { x: Item }) {
             {legacy("comments.title")}
             {x.raw.comments ? ` (${x.raw.comments})` : ""}
           </button>
-          <button className="link muted" data-action="duplicate" onClick={() => duplicate(x.raw)}>
-            <Copy />
-            {legacy("expense.duplicate")}
-          </button>
+          {!g.closedAt && (
+            <button className="link muted" data-action="duplicate" onClick={() => duplicate(x.raw)}>
+              <Copy />
+              {legacy("expense.duplicate")}
+            </button>
+          )}
           {editable && (
             <button
               className="icon-only danger"

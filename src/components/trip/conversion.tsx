@@ -11,23 +11,10 @@ import { Money } from "@/components/money";
 type RateTable = { rates: Record<string, number>; exact: boolean };
 type Result = { key: string; table?: RateTable; offline?: boolean };
 
-export function useConversion(
-  open: boolean,
-  draft: { amount: string; currency: string; date: string },
-  base: string,
-  original?: Expense,
-) {
+export function useDayRates(day: string, active: boolean) {
   const [reply, setReply] = useState<Result>();
   const [revision, setRevision] = useState(0);
-  const amount = parseMoney(draft.amount);
-  const locale = useIntlLocale();
-  const from = draft.currency || base;
-  const day = draft.date;
-  const unchanged = original && original.currency === from && amount === original.amount &&
-    new Date(original.date).toISOString().slice(0, 10) === day ? original : undefined;
-  const foreign = from !== base;
-  const request = open && foreign && !unchanged && day && amount > 0 ?
-    `${day}/${revision}` : "";
+  const request = active && day ? `${day}/${revision}` : "";
   const reload = () => setRevision(v => v + 1);
 
   // Fetch only the table for the selected day. Never send an amount,
@@ -58,6 +45,23 @@ export function useConversion(
   }, [request, day]);
 
   const result = request && reply?.key === request ? reply : undefined;
+  return { request, result, reload };
+}
+
+export function useConversion(
+  open: boolean,
+  draft: { amount: string; currency: string; date: string },
+  base: string,
+  original?: Expense,
+) {
+  const amount = parseMoney(draft.amount);
+  const locale = useIntlLocale();
+  const from = draft.currency || base;
+  const day = draft.date;
+  const unchanged = original && original.currency === from && amount === original.amount &&
+    new Date(original.date).toISOString().slice(0, 10) === day ? original : undefined;
+  const foreign = from !== base;
+  const { request, result, reload } = useDayRates(day, Boolean(open && foreign && !unchanged && amount > 0));
   const table = result?.table;
   const f = from === "EUR" ? 1 : table?.rates?.[from] ?? 0;
   const b = base === "EUR" ? 1 : table?.rates?.[base] ?? 0;

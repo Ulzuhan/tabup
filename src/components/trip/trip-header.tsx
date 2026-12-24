@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import {
   Plane,
+  FileText,
+  LockKeyhole,
   House,
   Heart,
   UsersRound,
@@ -23,6 +25,8 @@ import {
   History,
 } from "lucide-react";
 import { art, fallbackCover, type Overview } from "@/app/groups/model";
+import { download } from "./ledger/export";
+import { consistent } from "./ledger/settlement";
 import { useT } from "@/i18n/provider";
 import { useLocale, Stack, Modal, Next } from "./ledger/ui";
 import { usePanel, tabs } from "./ledger/panel";
@@ -35,7 +39,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 export function GroupSelect({ account }: { account: string | null }) {
-  const { g, pop } = usePanel(),
+  const { g, pop, page } = usePanel(),
     { t, names } = useLocale();
   const [rows, set] = useState<Overview["groups"]>();
   useEffect(() => {
@@ -65,13 +69,20 @@ export function GroupSelect({ account }: { account: string | null }) {
         {rows?.map((row) => (
           <button
             key={row.id}
-            onClick={() => (row.id === g.id ? pop(null) : location.assign("/trip/" + row.id))}
+            onClick={() =>
+              row.id === g.id
+                ? pop(null)
+                : location.assign(
+                    "/trip/" + row.id + (page.tab === "payments" ? "?tab=payments" : ""),
+                  )
+            }
           >
             <img src={art(row.cover || fallbackCover(row))} alt="" />
             <span className="grow">
               <b>{row.name}</b>
               <small>
                 {names(row.people.length)} · {row.currency}
+                {row.closedAt && " · " + t("isClosed")}
               </small>
             </span>
             {row.id === g.id ? <Check size={18} className="plus" /> : <Next />}
@@ -85,6 +96,7 @@ const coverIcons = { trip: Plane, home: House, couple: Heart, other: UsersRound 
   icons = {
     expenses: NotepadText,
     splits: PieChart,
+    payments: Wallet,
     receipts: ReceiptText,
     members: UsersRound,
   };
@@ -98,10 +110,24 @@ export function TripHeader({
   onDelete: () => void;
 }) {
   const legacy = useT();
-  const { g, page, pop, go, owner, edit } = usePanel(),
-    { names, t } = useLocale();
+  const { g, page, pop, go, owner, edit, ledger } = usePanel(),
+    { names, t, lang } = useLocale();
   const Icon = coverIcons[g.kind];
   const invite = () => pop({ type: "invite" });
+  const showReport = () =>
+    go({
+      tab: "payments",
+      step: "report",
+      expense: undefined,
+      member: undefined,
+    });
+  const smallLabels = {
+    expenses: "expenses",
+    splits: "smallSplits",
+    payments: "payments",
+    receipts: "smallReceipts",
+    members: "smallMembers",
+  } as const;
   const members = () => go({ tab: "members", expense: undefined, member: undefined });
   return (
     <>
@@ -128,11 +154,19 @@ export function TripHeader({
               <Stack g={g} />
               <span>{names(g.people.length)}</span>
             </button>
-            {owner && page.tab !== "members" && (
-              <button className="invite-new" onClick={invite} data-action="invite">
-                <UserRoundPlus size={15} />
-                {t("invite")}
+            {g.closedAt ? (
+              <button className="invite-new" onClick={showReport}>
+                <LockKeyhole size={14} />
+                {t("isClosed")}
               </button>
+            ) : (
+              owner &&
+              page.tab !== "members" && (
+                <button className="invite-new" onClick={invite} data-action="invite">
+                  <UserRoundPlus size={15} />
+                  {t("invite")}
+                </button>
+              )
             )}
           </div>
         </div>
@@ -151,7 +185,7 @@ export function TripHeader({
                 <button
                   className="icon-only"
                   aria-label={legacy("trip.settings")}
-                  data-action="options"
+                  data-action="group-options"
                 >
                   <MoreVertical />
                 </button>
@@ -162,9 +196,9 @@ export function TripHeader({
                 <ArrowLeft />
                 {t("myGroups")}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => pop({ type: "payments" })}>
-                <Wallet />
-                {t("payments")}
+              <DropdownMenuItem onClick={showReport}>
+                <FileText />
+                {t("seeReport")}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => pop({ type: "summary" })}>
                 <ChartColumn />
@@ -175,17 +209,20 @@ export function TripHeader({
                 {t("activityLog")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={onManage}>
-                <Settings />
-                {legacy("trip.settings")}
-              </DropdownMenuItem>
+              {!g.closedAt && (
+                <DropdownMenuItem onClick={onManage}>
+                  <Settings />
+                  {legacy("trip.settings")}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
-                render={<a href={`/api/trips/${g.id}/export?view=statement`} download />}
+                disabled={g.syncing || ledger.pendingRate || !consistent(g)}
+                onClick={() => download(g, lang)}
               >
                 <Download />
                 {legacy("trip.exportCsv")}
               </DropdownMenuItem>
-              {owner && (
+              {owner && !g.closedAt && (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem variant="destructive" onClick={onDelete}>
@@ -210,18 +247,22 @@ export function TripHeader({
                 onClick={() => go({ tab: id, expense: undefined, member: undefined })}
               >
                 <Glyph size={18} />
-                {t(id)}
+                <span className="tab-full">{t(id)}</span>
+                <span className="tab-short">{t(smallLabels[id])}</span>
               </button>
             );
           })}
         </nav>
-        <div className="quick">
-          {page.tab === "splits" ? (
-            <button
-              className="btn"
-              data-action="payments"
-              onClick={() => pop({ type: "payments" })}
-            >
+        <div
+          className={"quick" + (page.tab === "payments" && !ledger.due.length ? " no-action" : "")}
+        >
+          {page.tab === "payments" || g.closedAt ? (
+            <button className="btn report-button" data-action="report" onClick={showReport}>
+              <FileText />
+              {t(g.closedAt || !owner ? "seeReport" : "reportAction")}
+            </button>
+          ) : page.tab === "splits" ? (
+            <button className="btn" data-action="payments" onClick={() => go({ tab: "payments" })}>
               <Wallet />
               {t("payments")}
             </button>

@@ -80,7 +80,8 @@ func (s *Server) uploadReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if _, ok := s.authorizeTrip(w, r, id, NeedWrite); !ok {
+	authz, ok := s.authorizeOpenTrip(w, r, id, NeedWrite)
+	if !ok {
 		return
 	}
 	if raw := r.Header.Get("Content-Length"); raw != "" && jsstr.Number(raw) > receipts.MaxUploadBytes {
@@ -100,7 +101,20 @@ func (s *Server) uploadReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The group or browser account can change while an upload is in flight.
+	unlock := s.lockTrips(false)
+	current, ok := s.authorizeOpenTrip(w, r, id, NeedWrite)
+	if !ok {
+		unlock()
+		return
+	}
+	if current.User.ID != authz.User.ID {
+		unlock()
+		fail(w, apierr.SigninRequired, 401)
+		return
+	}
 	stored, err := s.integrations.receipts.Save(r.Context(), id, photo)
+	unlock()
 	switch {
 	case errors.Is(err, receipts.ErrNotAnImage):
 		fail(w, apierr.NotAnImage, http.StatusBadRequest)

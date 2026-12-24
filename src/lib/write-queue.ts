@@ -52,6 +52,8 @@ export interface PendingWrite {
   body: Record<string, unknown>;
   createdAt: number;
   attempts: number;
+  /** A payment may rely on other locally recorded entries in this trip. */
+  after?: {kind:PendingKind;clientId:string}[];
   /** Last failure, kept so the UI can explain a write that is stuck. */
   lastError?: string;
 }
@@ -193,7 +195,8 @@ let flushing = false;
 const RETRYABLE = new Set([401, 403, 408, 429]);
 
 export function needsRateReview(write: PendingWrite) {
-  return write.lastError === "entry_changed" || write.lastError === "conversion_too_small" ||
+  return write.lastError==="group_closed" || (write.kind==="payment" && write.lastError==="payment_limit") ||
+    write.lastError === "entry_changed" || write.lastError === "conversion_too_small" ||
     write.lastError === "invalid_currency";
 }
 
@@ -226,6 +229,22 @@ export async function flushQueue(
       if (needsRateReview(write)) continue;
       const path = write.kind === "expense" ? "expense" : "payment";
       try {
+        if(write.kind==="payment" && write.after?.length){
+          // Confirm the entries whose provisional balances the person saw. A
+          // rejected expense and an unrelated write could otherwise produce
+          // exactly the same version number but a different ledger.
+          const read:Response=await fetch(`/api/trips/${write.tripId}`,{headers:writeHeaders(userId),cache:"no-store"});
+          if(!read.ok || read.headers.get("X-TabUp-Offline")==="1") throw Error("Waiting for group");
+          const group:import("@/lib/types").Trip & {youAccount?:string}=await read.json();
+          if(group.youAccount!==userId) throw Error("Waiting for account");
+          const ids=(rows:Array<{clientId?:string}>)=>new Set(rows.map(row=>row.clientId));
+          const confirmed={expense:ids(group.expenses),payment:ids(group.payments)};
+          if(!write.after.every(w=>confirmed[w.kind].has(w.clientId))){
+            await recordFailure(write,"entry_changed");
+            failed++;
+            continue;
+          }
+        }
         const res = await fetch(`/api/trips/${write.tripId}/${path}`, {
           method: "POST",
           headers: writeHeaders(userId),

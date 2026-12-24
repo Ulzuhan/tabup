@@ -41,7 +41,7 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request) {
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	id := r.PathValue("id")
-	authz, ok := s.authorizeTrip(w, r, id, NeedWrite)
+	authz, ok := s.authorizeOpenTrip(w, r, id, NeedWrite)
 	if !ok {
 		return
 	}
@@ -105,7 +105,7 @@ func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request) {
 	tripBufferBody(r)
 	defer s.lockTrips(true)()
 	id := r.PathValue("id")
-	authz, ok := s.authorizeTrip(w, r, id, NeedWrite)
+	authz, ok := s.authorizeOpenTrip(w, r, id, NeedWrite)
 	if !ok {
 		return
 	}
@@ -170,7 +170,7 @@ func (s *Server) claimMember(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("id")
 	// Being in the trip is enough: this is about identity.
-	authz, ok := s.authorizeTrip(w, r, id, NeedRead)
+	authz, ok := s.authorizeOpenTrip(w, r, id, NeedRead)
 	if !ok {
 		return
 	}
@@ -254,6 +254,7 @@ func (s *Server) tripActivity(w http.ResponseWriter, r *http.Request) {
 // GET /api/trips/{id}/pay-to?member=: how somebody in the trip wants to be
 // paid.
 func (s *Server) tripPayTo(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	defer s.lockTrips(false)()
 	id := r.PathValue("id")
 	if _, ok := s.authorizeTrip(w, r, id, NeedRead); !ok {
@@ -282,7 +283,7 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.lockTrips(true)()
 	id := r.PathValue("id")
-	authz, ok := s.authorizeTrip(w, r, id, NeedOwn)
+	authz, ok := s.authorizeOpenTrip(w, r, id, NeedOwn)
 	if !ok {
 		return
 	}

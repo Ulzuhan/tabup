@@ -157,7 +157,7 @@ export function Card({
             </span>
             <span className="card-info">
               <Icon aria-hidden size={14} />
-              <span>{t(g.kind)}</span>
+              <span>{t(g.closedAt?"closedGroup":g.kind)}</span>
               <span className="dot" aria-hidden>
                 ·
               </span>

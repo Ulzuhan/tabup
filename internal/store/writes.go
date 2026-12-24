@@ -71,61 +71,40 @@ type Caller struct {
 	IsOwner bool
 }
 
-// AuthorRule is authorRule(): whether this caller may change an expense or a
-// payment. The owner may change anything; otherwise whoever entered it, or
-// the person it is about (the payer of an expense, either side of a
-// payment). A row of another trip is "missing", never "forbidden".
+// AuthorRule binds the row to the requested group. Expense editing also
+// allows the payer. A payment's parties are not necessarily its author.
 func AuthorRule(ctx context.Context, q db.Querier, kind, rowID, tripID string, caller Caller) (AuthorCheck, error) {
 	if !IsValidID(tripID) || !IsValidID(rowID) {
 		return AuthorMissing, nil
 	}
-	var seat *Seat
-	if caller.ID != "" {
-		var err error
-		if seat, err = MemberForUser(ctx, q, tripID, caller.ID); err != nil {
-			return "", err
-		}
-	}
 	var createdBy sql.NullString
-	if kind == "expense" {
-		var paidBy string
-		err := q.QueryRowContext(ctx, `SELECT "created_by", "paid_by" FROM "expenses"
-			WHERE ("expenses"."id" = ? AND "expenses"."trip_id" = ?)`, rowID, tripID).Scan(&createdBy, &paidBy)
-		if errors.Is(err, sql.ErrNoRows) {
-			return AuthorMissing, nil
-		}
-		if err != nil {
-			return "", err
-		}
-		if caller.IsOwner {
-			return AuthorOK, nil
-		}
-		if createdBy.Valid && createdBy.String != "" && createdBy.String == caller.ID {
-			return AuthorOK, nil
-		}
-		if seat != nil && paidBy == seat.ID {
-			return AuthorOK, nil
-		}
-		return AuthorForbidden, nil
+	var err error
+	var paidBy string
+	switch kind {
+	case "expense":
+		err = q.QueryRowContext(ctx, `SELECT created_by,paid_by FROM expenses WHERE id=? AND trip_id=?`, rowID, tripID).Scan(&createdBy, &paidBy)
+	case "payment":
+		err = q.QueryRowContext(ctx, `SELECT created_by FROM payments WHERE id=? AND trip_id=?`, rowID, tripID).Scan(&createdBy)
+	default:
+		return AuthorMissing, nil
 	}
-
-	var from, to string
-	err := q.QueryRowContext(ctx, `SELECT "created_by", "from_member", "to_member" FROM "payments"
-		WHERE ("payments"."id" = ? AND "payments"."trip_id" = ?)`, rowID, tripID).Scan(&createdBy, &from, &to)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AuthorMissing, nil
 	}
 	if err != nil {
 		return "", err
 	}
-	if caller.IsOwner {
+	if caller.IsOwner || (createdBy.Valid && caller.ID != "" && createdBy.String == caller.ID) {
 		return AuthorOK, nil
 	}
-	if createdBy.Valid && createdBy.String != "" && createdBy.String == caller.ID {
-		return AuthorOK, nil
-	}
-	if seat != nil && (from == seat.ID || to == seat.ID) {
-		return AuthorOK, nil
+	if kind == "expense" && caller.ID != "" {
+		seat, err := MemberForUser(ctx, q, tripID, caller.ID)
+		if err != nil {
+			return "", err
+		}
+		if seat != nil && paidBy == seat.ID {
+			return AuthorOK, nil
+		}
 	}
 	return AuthorForbidden, nil
 }
@@ -220,6 +199,10 @@ func DeleteTrip(ctx context.Context, sqlDB *sql.DB, id string) (bool, error) {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key GLOB ?`, splitPrefix+id+".*")
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key GLOB ?`, settlementKey(id)+"*")
 		return err
 	})
 	return deleted && err == nil, err
@@ -426,11 +409,6 @@ func DeleteExpense(ctx context.Context, q db.Querier, tripID, expenseID string) 
 	return removed, err
 }
 
-// DeletePayment is deletePayment().
-func DeletePayment(ctx context.Context, q db.Querier, tripID, paymentID string) (bool, error) {
-	return deleteRow(ctx, q, "payments", tripID, paymentID)
-}
-
 func deleteRow(ctx context.Context, q db.Querier, table, tripID, rowID string) (bool, error) {
 	if !IsValidID(tripID) || !IsValidID(rowID) {
 		return false, nil
@@ -454,16 +432,20 @@ func deleteRow(ctx context.Context, q db.Querier, table, tripID, rowID string) (
 
 // PaymentInput is AddPaymentInput.
 type PaymentInput struct {
-	ClientID      *string
-	From          string
-	To            string
-	Amount        float64
-	Currency      string
-	AmountBase    float64
-	RateAvailable bool
-	Date          int64
-	Note          *string
-	CreatedBy     string
+	Method          string
+	ExchangeRate    float64
+	ExpectedVersion int64
+	ActorName       string
+	ClientID        *string
+	From            string
+	To              string
+	Amount          float64
+	Currency        string
+	AmountBase      float64
+	RateAvailable   bool
+	Date            int64
+	Note            *string
+	CreatedBy       string
 }
 
 // AddPayment is addPayment(). A client id that already landed returns the
@@ -485,7 +467,22 @@ func AddPayment(ctx context.Context, sqlDB *sql.DB, tripID string, in PaymentInp
 	}
 
 	id := GenerateID()
+	payment := &Payment{
+		ID: id, From: in.From, To: in.To, Amount: in.Amount, Currency: in.Currency,
+		AmountBase: in.AmountBase, RateAvailable: in.RateAvailable, Date: in.Date, Note: in.Note,
+		Method: in.Method, ExchangeRate: in.ExchangeRate,
+	}
 	err := db.InTx(ctx, sqlDB, func(tx *sql.Tx) error {
+		if err := activeVersion(ctx, tx, tripID, in.ExpectedVersion, false); err != nil {
+			return err
+		}
+		if in.ClientID != nil {
+			if used, err := VoidedClient(ctx, tx, tripID, *in.ClientID); err != nil {
+				return err
+			} else if used {
+				return ErrSettlementChanged
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO "payments"
 			("id", "trip_id", "from_member", "to_member", "amount", "currency", "amount_base", "rate_available",
 			 "date", "note", "client_id", "created_by")
@@ -494,15 +491,15 @@ func AddPayment(ctx context.Context, sqlDB *sql.DB, tripID string, in PaymentInp
 			in.Date, nullable(in.Note), nullable(in.ClientID), nullIfEmpty(in.CreatedBy)); err != nil {
 			return err
 		}
-		return touchTrip(ctx, tx, tripID)
+		if err := touchTrip(ctx, tx, tripID); err != nil {
+			return err
+		}
+		return appendSettlement(ctx, tx, tripID, Actor{ID: in.CreatedBy, Name: in.ActorName}, SettlementEvent{Action: "register", Value: payment})
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &Payment{
-		ID: id, From: in.From, To: in.To, Amount: in.Amount, Currency: in.Currency,
-		AmountBase: in.AmountBase, RateAvailable: in.RateAvailable, Date: in.Date, Note: in.Note,
-	}, nil
+	return payment, nil
 }
 
 // ─── Activity ─────────────────────────────────────────────────────────

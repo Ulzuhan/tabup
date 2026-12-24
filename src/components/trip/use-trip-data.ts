@@ -25,8 +25,6 @@ export function useTripData(id: string, expectedAccount?: string) {
   const [trip, setTrip] = useState<TripData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  /** The last loaded members, so the payment draft can be seeded once they arrive. */
-  const [seeded, setSeeded] = useState<{ from: string; to: string } | null>(null);
 
   const request = useRef(0);
   const loadTrip = useCallback(async () => {
@@ -35,6 +33,7 @@ export function useTripData(id: string, expectedAccount?: string) {
       const res = await fetch(`/api/trips/${id}`);
       if (current !== request.current) return;
       if (!res.ok) {
+        if (res.status<500) {setTrip(null);setStale(false);} else setStale(true);
         setError(t("trip.notFound"));
         return;
       }
@@ -51,9 +50,11 @@ export function useTripData(id: string, expectedAccount?: string) {
       // The service worker sets this when it served a cached copy because the network
       // was unreachable, so the page can say the figures are not current.
       setStale(res.headers.get("X-TabUp-Offline") === "1");
-      setSeeded({ from: data.members[0]?.id ?? "", to: data.members[1]?.id ?? "" });
     } catch {
-      if (current === request.current) setError(t("trip.notFound"));
+      if(current===request.current) {
+        setStale(true);
+        setError(t("trip.notFound"));
+      }
     }
   }, [id, t, expectedAccount]);
 
@@ -72,7 +73,7 @@ export function useTripData(id: string, expectedAccount?: string) {
     Promise.resolve().then(() => loadTrip());
   });
 
-  const view = useMemo(() => (trip ? mergePending(trip, pending) : null), [trip, pending]);
+  const view = useMemo(() => (trip ? mergePending(trip, trip.closedAt ? [] : pending) : null), [trip, pending]);
 
   const categoryBreakdown = useMemo(() => {
     if (!view) return [];
@@ -91,7 +92,6 @@ export function useTripData(id: string, expectedAccount?: string) {
     trip,
     error,
     stale,
-    seeded,
     view,
     categoryBreakdown,
     breakdownTotal,

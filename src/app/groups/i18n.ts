@@ -3,6 +3,8 @@ const langs = ["es", "en", "fr", "de"] as const;
 export type Lang = (typeof langs)[number];
 export const intl = { es: "es-ES", en: "en-US", fr: "fr-FR", de: "de-DE" };
 const words = {
+  closedGroup: ["Cerrado","Closed","Clôturé","Geschlossen"],
+  statement: ["Ver informe","View report","Voir le bilan","Bericht ansehen"],
   groups: ["Grupos", "Groups", "Groupes", "Gruppen"],
   title: ["Mis grupos", "My groups", "Mes groupes", "Meine Gruppen"],
   fixed: ["Gastos fijos", "Fixed costs", "Frais fixes", "Fixkosten"],

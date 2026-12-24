@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useEffect, useState } from "react";
+import { useMemo, useEffect, useState, useRef } from "react";
 import { useSession } from "@/app/session";
 import { useRouter } from "@/app/navigation";
 import Link from "@/components/link";
@@ -25,12 +25,15 @@ import { readPage, Panel, type Pop, type Page, type Session } from "@/components
 import { Expenses, Splits, clear } from "@/components/trip/ledger/expenses";
 import { Viewer, Receipts, ChooseExpense } from "@/components/trip/ledger/receipts";
 import { Invitations } from "@/components/trip/ledger/invitations";
-import { useLocale } from "@/components/trip/ledger/ui";
+import { Prompt, useLocale } from "@/components/trip/ledger/ui";
+import { Payments } from "@/components/trip/ledger/payments";
+import { Report } from "@/components/trip/ledger/report";
+import { useSettlementWrites } from "@/components/trip/ledger/use-settlements";
 import "@/components/trip/ledger/style.css";
-import { PaymentHistory, SettlementList } from "@/components/trip/settle-up";
+import "@/components/trip/ledger/payments.css";
 import { useTripData } from "@/components/trip/use-trip-data";
 import { OfflineBanner } from "@/components/offline";
-import { newClientId, writeHeaders } from "@/lib/write-queue";
+import { newClientId, writeHeaders, remove as forgetPending } from "@/lib/write-queue";
 import { useEntryEditor } from "@/components/trip/use-entry-editor";
 import { stuckCount } from "@/lib/use-pending";
 import { useServerError, useT } from "@/i18n/provider";
@@ -66,32 +69,77 @@ export default function TripPage({ id }: { id: string }) {
   const [page, setPage] = useState(readPage);
   const [overlay, pop] = useState<Pop | null>(null);
   const [confirm, setConfirm] = useState<{
-    type: "expense" | "payment" | "trip";
+    type: "expense" | "trip";
     id: string;
     version?: number;
   } | null>(null);
 
-  function go(patch: Partial<Page>, replace = false) {
-    const next = { ...page, ...patch };
+  const modified = useRef(false);
+  const [discard, ask] = useState<(() => void) | null>(null);
+  const [resetPayment, reset] = useState(0);
+  function writePage(next: Page, replace = false) {
     const url = new URL(location.href);
-    for (const k of ["tab", "expense", "member"] as const) {
+    for (const k of ["tab", "expense", "member", "step", "payment", "from", "to"] as const) {
       const v = next[k];
       if (v) url.searchParams.set(k, v);
       else url.searchParams.delete(k);
     }
     history[replace ? "replaceState" : "pushState"]({}, "", url);
+  }
+  function go(patch: Partial<Page>, replace = false, force = false) {
+    if (modified.current && !force) {
+      ask(() => () => go(patch, replace, true));
+      return;
+    }
+    const next = { ...page, ...patch };
+    if (next.tab === "payments" && ("tab" in patch || "step" in patch)) {
+      next.expense = undefined;
+      next.step = patch.step;
+      next.payment = patch.payment;
+      next.from = patch.from;
+      next.to = patch.to;
+      next.member = patch.member;
+    } else if (next.tab !== "payments") {
+      next.step = next.payment = next.from = next.to = undefined;
+    }
+    if (page.tab === "payments") {
+      modified.current = false;
+      reset((n) => n + 1);
+    }
+    writePage(next, replace);
     setPage(next);
     pop(null);
-    if (next.tab !== page.tab || matchMedia("(max-width:820px)").matches) window.scrollTo(0, 0);
+    if (
+      next.tab !== page.tab ||
+      next.step === "report" ||
+      page.step === "report" ||
+      matchMedia("(max-width:820px)").matches
+    )
+      window.scrollTo(0, 0);
   }
   useEffect(() => {
     const back = () => {
+      if (modified.current) {
+        writePage(page);
+        ask(() => () => history.back());
+        return;
+      }
       setPage(readPage());
+      reset((n) => n + 1);
       pop(null);
     };
+    const warn = (e: BeforeUnloadEvent) => {
+      if (!modified.current) return;
+      e.preventDefault();
+      e.returnValue = true;
+    };
     window.addEventListener("popstate", back);
-    return () => window.removeEventListener("popstate", back);
-  }, []);
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("popstate", back);
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [page]);
 
   const { user } = useSession();
   const data = useTripData(id, user?.id);
@@ -106,6 +154,7 @@ export default function TripPage({ id }: { id: string }) {
     loadTrip,
     flushPending,
   } = data;
+  const commit = useSettlementWrites(data);
   const panel = useMemo(() => {
     if (!trip) return null;
     const g = asGroup(trip, view);
@@ -117,7 +166,6 @@ export default function TripPage({ id }: { id: string }) {
     dialogs,
     expenseOpen,
     startExpense,
-    openSettle,
     openEditExpense,
     duplicateExpense,
     toReview,
@@ -137,7 +185,7 @@ export default function TripPage({ id }: { id: string }) {
   const [deleting, setDeleting] = useState(false);
 
   async function runDelete(target = confirm): Promise<boolean> {
-    if (!target || deleting) return false;
+    if (!target || deleting || trip?.closedAt) return false;
     const confirm = target;
     setDeleting(true);
     try {
@@ -151,14 +199,11 @@ export default function TripPage({ id }: { id: string }) {
       } else {
         // Captured before the request: once it is gone from the server there is nothing
         // left to rebuild it from.
-        const removed =
-          confirm.type === "expense" ? trip?.expenses.find((e) => e.id === confirm.id) : undefined;
-        const endpoint = confirm.type === "expense" ? "expense" : "payment";
-        const key = confirm.type === "expense" ? "expenseId" : "paymentId";
-        const res = await fetch(`/api/trips/${id}/${endpoint}`, {
+        const removed = trip?.expenses.find((e) => e.id === confirm.id);
+        const res = await fetch(`/api/trips/${id}/expense`, {
           method: "DELETE",
           headers: writeHeaders(trip?.youAccount),
-          body: JSON.stringify({ [key]: confirm.id, expectedVersion: confirm.version }),
+          body: JSON.stringify({ expenseId: confirm.id, expectedVersion: confirm.version }),
         });
         if (!res.ok) {
           toast.error(serverError(await res.json().catch(() => null), "common.somethingWrong"));
@@ -169,7 +214,7 @@ export default function TripPage({ id }: { id: string }) {
           // Deleting is the one destructive action people take by accident, and a
           // confirmation dialog does not help when the mistake is picking the wrong
           // row. Re-sending the same expense is enough to put it back.
-          if (confirm.type === "expense" && removed && !removed.comments && !removed.receipt) {
+          if (removed && !removed.comments && !removed.receipt) {
             toast.success(t("expense.deleted"), {
               action: {
                 label: t("expense.undo"),
@@ -199,7 +244,7 @@ export default function TripPage({ id }: { id: string }) {
               },
             });
           } else {
-            toast.success(confirm.type === "expense" ? t("expense.deleted") : t("settle.deleted"));
+            toast.success(t("expense.deleted"));
           }
           return true;
         }
@@ -213,7 +258,7 @@ export default function TripPage({ id }: { id: string }) {
     return false;
   }
 
-  if (error) {
+  if (error && !(trip && stale)) {
     return (
       <div className="flex flex-1 items-center justify-center px-4">
         <div className="text-center">
@@ -233,20 +278,47 @@ export default function TripPage({ id }: { id: string }) {
   }
 
   if (!trip || !panel) return <TripSkeleton />;
-  if (expenseOpen) return dialogs;
+  const closed = !!trip.closedAt;
+  const report = page.tab === "payments" && page.step === "report";
+  if (expenseOpen && !closed) return dialogs;
 
   // Everyone in a trip adds expenses; what is not everyone's is changing a figure
   // somebody else entered, and that is decided per row rather than per person.
   const owner = trip.access === "owner";
   const memberById = (mid: string) => trip.members.find((m) => m.id === mid);
+  const review = toReview?.kind === "payment" ? toReview : undefined;
   const session: Session = {
+    review,
+    discardLocal: async () => {
+      if (!review || review.userId !== trip.youAccount || review.tripId !== id) return;
+      try {
+        await forgetPending(review.clientId);
+        await data.refreshPending();
+        go({ tab: "payments" }, true, true);
+        toast.success(word("draftGone"));
+      } catch {
+        toast.error(t("common.somethingWrong"));
+      }
+    },
     ...panel,
+    revision: [
+      trip.version,
+      trip.pendingInvites ?? 0,
+      trip.closedAt ?? 0,
+      ...pending.map((p) => p.clientId),
+    ].join("/"),
+    dirty: (yes) => {
+      modified.current = yes;
+    },
+    notify: (k) => toast.success(word(k)),
+    commit,
     me: trip.you ?? "",
     owner,
     page,
     go,
     pop,
     edit: (x, focus) => {
+      if (closed) return;
       pop(null);
       if (x) openEditExpense(x.raw, focus);
       else startExpense({ focus });
@@ -255,15 +327,12 @@ export default function TripPage({ id }: { id: string }) {
       setFilters(clear);
       go({ tab: "expenses", expense: x.id, member: undefined });
     },
-    canEdit: (x) => !x.pending && x.raw.mine !== false,
+    canEdit: (x) => !closed && !x.pending && x.raw.mine !== false,
     comment: setCommenting,
     duplicate: duplicateExpense,
     remove: requestRemoval,
   };
-  const more =
-    overlay?.type === "activity" || overlay?.type === "summary" || overlay?.type === "payments"
-      ? overlay.type
-      : null;
+  const more = overlay?.type === "activity" || overlay?.type === "summary" ? overlay.type : null;
   return (
     <div className="tu-book-page">
       <main>
@@ -274,48 +343,83 @@ export default function TripPage({ id }: { id: string }) {
             awaitingRate={view?.awaitingRate ?? false}
             reviewMessage={
               toReview
-                ? serverError({ code: toReview.lastError }, "common.somethingWrong")
+                ? closed
+                  ? word("closedHint")
+                  : review
+                    ? word("checkDraft")
+                    : serverError({ code: toReview.lastError }, "common.somethingWrong")
                 : undefined
             }
-            onReview={reviewPending}
+            onReview={
+              closed
+                ? () => go({ tab: "payments", step: "report" })
+                : review
+                  ? () => go({ tab: "payments", step: "review" })
+                  : reviewPending
+            }
             stuck={stuckCount(pending)}
             onFlush={() => flushPending()}
           />
 
           {/* Asked once, near the top, because until it is answered every figure below is a
           list of other people's names rather than what you owe. */}
-          {trip.you === null && (
+          {!closed && trip.you === null && (
             <ClaimPrompt tripId={id} candidates={trip.unclaimed} onClaimed={loadTrip} />
           )}
         </div>
         <CurrencyContext.Provider value={trip.currency}>
           <Panel.Provider value={session}>
             <div className="tu-trip-ledger">
-              <div className="workspace" data-active={page.tab}>
-                <TripHeader
-                  onManage={() => setManageOpen(true)}
-                  onShare={() => setShareOpen(true)}
-                  onDelete={() => setConfirm({ type: "trip", id })}
-                />
-                {page.tab === "expenses" ? (
-                  <Expenses filters={filters} setFilters={setFilters} />
-                ) : page.tab === "splits" ? (
-                  <Splits />
-                ) : page.tab === "receipts" ? (
-                  <Receipts />
-                ) : null}
-                {(page.tab === "members" || overlay?.type === "invite") && (
-                  <Invitations
-                    account={trip.youAccount}
-                    version={trip.version}
-                    invite={overlay?.type === "invite" ? overlay : undefined}
-                    refresh={loadTrip}
-                    onManage={() => setManageOpen(true)}
-                    onShare={() => setShareOpen(true)}
+              <div
+                className="workspace"
+                data-active={page.tab}
+                data-report={report || undefined}
+                data-locked={closed || undefined}
+              >
+                {report ? (
+                  <Report />
+                ) : (
+                  <>
+                    <TripHeader
+                      onManage={() => setManageOpen(true)}
+                      onShare={() => setShareOpen(true)}
+                      onDelete={() => setConfirm({ type: "trip", id })}
+                    />
+                    {page.tab === "expenses" ? (
+                      <Expenses filters={filters} setFilters={setFilters} />
+                    ) : page.tab === "splits" ? (
+                      <Splits />
+                    ) : page.tab === "payments" ? (
+                      <Payments key={resetPayment} />
+                    ) : page.tab === "receipts" ? (
+                      <Receipts />
+                    ) : null}
+                    {(page.tab === "members" || overlay?.type === "invite") && (
+                      <Invitations
+                        account={trip.youAccount}
+                        version={trip.version}
+                        invite={overlay?.type === "invite" ? overlay : undefined}
+                        refresh={loadTrip}
+                        onManage={() => setManageOpen(true)}
+                        onShare={() => setShareOpen(true)}
+                      />
+                    )}
+                  </>
+                )}
+                {discard && (
+                  <Prompt
+                    title="leave"
+                    dismiss="stay"
+                    onCancel={() => ask(null)}
+                    onConfirm={() => {
+                      modified.current = false;
+                      ask(null);
+                      discard();
+                    }}
                   />
                 )}
                 {overlay?.type === "groups" && <GroupSelect account={trip.youAccount} />}
-                {overlay?.type === "attach" && <ChooseExpense />}
+                {!closed && overlay?.type === "attach" && <ChooseExpense />}
                 {overlay?.type === "ticket" && (
                   <Viewer item={overlay.item} ticket={overlay.ticket} close={() => pop(null)} />
                 )}
@@ -331,42 +435,8 @@ export default function TripPage({ id }: { id: string }) {
         >
           <DialogContent className="tu-book-info sm:max-w-2xl">
             <DialogHeader>
-              <DialogTitle>
-                {more === "payments"
-                  ? word("payments")
-                  : more === "summary"
-                    ? word("stats")
-                    : t("trip.activity")}
-              </DialogTitle>
+              <DialogTitle>{more === "summary" ? word("stats") : t("trip.activity")}</DialogTitle>
             </DialogHeader>
-            {more === "payments" && (
-              <>
-                <div className="tu-suggestions">
-                  <h2>{t("demo.suggestions")}</h2>
-                  <SettlementList
-                    settlements={view?.settlements ?? []}
-                    awaitingRate={view?.awaitingRate}
-                    members={trip.members}
-                    currency={trip.currency}
-                    onRecordPayment={(s) => {
-                      pop(null);
-                      openSettle(s);
-                    }}
-                  />
-                </div>
-
-                <h3>{t("trip.history")}</h3>
-                <PaymentHistory
-                  payments={view?.payments ?? trip.payments}
-                  members={trip.members}
-                  currency={trip.currency}
-                  onDelete={(paymentId) => {
-                    pop(null);
-                    setConfirm({ type: "payment", id: paymentId });
-                  }}
-                />
-              </>
-            )}
             {more === "summary" && (
               <div className="tu-breakdown">
                 <TripTotal
@@ -420,7 +490,7 @@ export default function TripPage({ id }: { id: string }) {
           url={location.origin + location.pathname}
           tripId={id}
           tripName={trip.name}
-          canInvite={owner}
+          canInvite={owner && !closed}
           summary={{
             currency: trip.currency,
             total: view?.totalExpenses ?? trip.totalExpenses,
@@ -442,14 +512,15 @@ export default function TripPage({ id }: { id: string }) {
           open={commenting !== null}
           onOpenChange={(open) => !open && setCommenting(null)}
           tripId={id}
+          readOnly={closed}
           expense={commenting}
           onChanged={loadTrip}
         />
 
-        {dialogs}
+        {!closed && dialogs}
 
         <ManageDialog
-          open={manageOpen}
+          open={manageOpen && !closed}
           onOpenChange={setManageOpen}
           tripId={id}
           tripName={trip.name}
@@ -461,22 +532,17 @@ export default function TripPage({ id }: { id: string }) {
           onChanged={loadTrip}
         />
 
-        <Dialog open={Boolean(confirm)} onOpenChange={(open) => !open && setConfirm(null)}>
+        <Dialog
+          open={!closed && Boolean(confirm)}
+          onOpenChange={(open) => !open && setConfirm(null)}
+        >
           <DialogContent className="sm:max-w-sm">
             <DialogHeader>
               <DialogTitle>
-                {confirm?.type === "trip"
-                  ? t("confirm.deleteTrip")
-                  : confirm?.type === "expense"
-                    ? t("confirm.deleteExpense")
-                    : t("confirm.deletePayment")}
+                {confirm?.type === "trip" ? t("confirm.deleteTrip") : t("confirm.deleteExpense")}
               </DialogTitle>
               <DialogDescription>
-                {confirm?.type === "trip"
-                  ? t("confirm.deleteTripHint")
-                  : confirm?.type === "expense"
-                    ? word("deleteHint")
-                    : t("confirm.deleteHint")}
+                {confirm?.type === "trip" ? t("confirm.deleteTripHint") : word("deleteHint")}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
