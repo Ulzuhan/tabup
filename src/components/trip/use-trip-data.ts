@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toAmount, toCents } from "@/lib/balances";
 import { usePendingWrites, mergePending } from "@/lib/use-pending";
 import { useT } from "@/i18n/provider";
-import { filterExpenses, type ExpenseFilters } from "./expense-filter";
 import type { TripData } from "./types";
 
 /**
@@ -20,7 +19,7 @@ import type { TripData } from "./types";
  * expense typed with no signal moves the figures straight away; showing the expense but
  * leaving the balances behind would be worse than not showing it at all.
  */
-export function useTripData(id: string, filters: ExpenseFilters, expectedAccount?: string) {
+export function useTripData(id: string, expectedAccount?: string) {
   const t = useT();
 
   const [trip, setTrip] = useState<TripData | null>(null);
@@ -48,7 +47,7 @@ export function useTripData(id: string, filters: ExpenseFilters, expectedAccount
         return;
       }
       setError(null);
-      setTrip(data);
+      setTrip({...data,cover:res.headers.get("X-TabUp-Cover") as TripData["cover"] || undefined});
       // The service worker sets this when it served a cached copy because the network
       // was unreachable, so the page can say the figures are not current.
       setStale(res.headers.get("X-TabUp-Offline") === "1");
@@ -75,11 +74,6 @@ export function useTripData(id: string, filters: ExpenseFilters, expectedAccount
 
   const view = useMemo(() => (trip ? mergePending(trip, pending) : null), [trip, pending]);
 
-  const visibleExpenses = useMemo(
-    () => (view ? filterExpenses(view.expenses, filters) : []),
-    [view, filters]
-  );
-
   const categoryBreakdown = useMemo(() => {
     if (!view) return [];
     const totals: Record<string, number> = {};
@@ -99,7 +93,6 @@ export function useTripData(id: string, filters: ExpenseFilters, expectedAccount
     stale,
     seeded,
     view,
-    visibleExpenses,
     categoryBreakdown,
     breakdownTotal,
     pending,

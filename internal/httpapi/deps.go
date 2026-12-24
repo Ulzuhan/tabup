@@ -56,8 +56,13 @@ type InviteDetails struct {
 	TripName string
 	// MemberID/MemberName are the seat the link was made for, when it names
 	// one that is still free (nil otherwise).
-	MemberID   *string
-	MemberName *string
+	MemberID      *string
+	MemberName    *string
+	ExpiresAt     int64
+	Balance       *float64
+	Currency      string
+	AlreadySeated bool
+	targetEmail   string // Registration constraint only. Never rendered or serialised.
 }
 
 // RedeemedInvite is what redeemInvite() returns on success.

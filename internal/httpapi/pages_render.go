@@ -248,9 +248,13 @@ func (s *Server) joinView(r *http.Request, user *auth.User, token string, invite
 		v.Join.EnrollURL = s.cfg.EnrollURL
 	}
 	invited, err := json.Marshal(struct {
-		TripName   string  `json:"tripName"`
-		MemberName *string `json:"memberName"`
-	}{invite.TripName, invite.MemberName})
+		TripName      string   `json:"tripName"`
+		MemberName    *string  `json:"memberName"`
+		ExpiresAt     int64    `json:"expiresAt,omitempty"`
+		Balance       *float64 `json:"balance,omitempty"`
+		Currency      string   `json:"currency,omitempty"`
+		AlreadySeated bool     `json:"alreadySeated,omitempty"`
+	}{invite.TripName, invite.MemberName, invite.ExpiresAt, invite.Balance, invite.Currency, invite.AlreadySeated})
 	if err == nil {
 		v.InviteJSON = string(invited)
 	}

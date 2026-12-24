@@ -1,670 +1,770 @@
-"use client";
-
-import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-
-import { Camera, Check, ChevronDown, Loader2 } from "lucide-react";
-import { CATEGORIES, CURRENCIES } from "@/lib/types";
-import type { Expense, Member } from "@/lib/types";
-import { CategoryIcon, useCategoryName } from "@/components/category-icon";
-import { MemberAvatar } from "@/components/member-avatar";
-import { currencySymbol, useAmountFormatter } from "@/components/money";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { useState, useEffect, useEffectEvent, useRef, useLayoutEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  ArrowLeft,
+  ArrowUp,
+  ArrowDown,
+  ArrowRight,
+  Check,
+  Trash2,
+  Info,
+  Plus,
+  NotebookPen,
+  Equal,
+  ChartPie,
+  Percent,
+  Coins,
+  ChevronDown,
+  ChevronRight,
+  RefreshCw,
+  UsersRound,
+} from "lucide-react";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { divideCents, toAmount, toCents } from "@/lib/balances";
-import { parseMoney, splitInfo, splitValues } from "@/lib/money-input";
-import { Conversion, useConversion } from "./conversion";
-import { cn } from "@/lib/utils";
-import { useServerError, useT } from "@/i18n/provider";
-
-export type SplitMode = "equal" | "percent" | "amount";
-
-export interface ExpenseDraft {
-  description: string;
-  amount: string;
-  currency: string;
-  paidBy: string;
-  splitAmong: string[];
-  category: string;
-  note: string;
-  /** Filename of an uploaded receipt photo, if one was attached. */
-  receipt?: string;
-  splitMode: SplitMode;
-  savedWeights?: Record<string, number>;
-  /** Per-member figure, meaning percent or currency depending on splitMode. */
-  splitValues: Record<string, string>;
-  date: string;
-}
-
-/**
- * Add or edit an expense.
- *
- * This lived inline on the page before, which meant the form pushed the expense list
- * off screen on a phone every time it opened. As a dialog it keeps the list in place
- * and gets a proper focus trap and escape handling for free.
- */
-export function ExpenseDialog({
-  open,
-  onOpenChange,
-  editing,
-  original,
-  base,
-  members,
   draft,
-  setDraft,
-  busy,
-  onSubmit,
-  tripId,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  editing: boolean;
-  original?: Expense;
-  base: string;
-  members: Member[];
-  draft: ExpenseDraft;
-  setDraft: (patch: Partial<ExpenseDraft>) => void;
-  busy: boolean;
-  onSubmit: (expectedBase?: number) => Promise<boolean>;
-  tripId: string;
-}) {
-  const t = useT();
-  const categoryName = useCategoryName();
-  /**
-   * Open once the details are needed, and stay open while they are being used.
-   *
-   * An expense that is being edited arrives with all of them already filled in, so
-   * folding them away would hide the very thing somebody came to change.
-   */
-  const [showDetails, setShowDetails] = useState(editing);
-
-  /**
-   * An amount and somebody who paid it. That is the whole requirement.
-   *
-   * A description used to be required too, which put a text field between a person at a
-   * table and the number they came to type. It is still worth having — it is the line
-   * you read back a week later — so it is asked for, just not demanded: an expense saved
-   * without one is named after its category, which is what people would have typed.
-   */
-  const quote = useConversion(open, draft, base, original);
-  const total = quote.amount || 0;
-  const valid = quote.ready && !!draft.paidBy && splitInfo(draft, total).balanced;
-
-  const toggleSplit = (memberId: string) => {
-    const inSplit = draft.splitAmong.includes(memberId);
-    // Never let the last participant be removed: an expense split among nobody has no
-    // meaning and the server would reject it anyway.
-    if (inSplit && draft.splitAmong.length === 1) return;
-    setDraft({
-      splitAmong: inSplit
-        ? draft.splitAmong.filter((id) => id !== memberId)
-        : [...draft.splitAmong, memberId],
-    });
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="tb-ledger-expense max-h-[92vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{editing ? t("expense.editTitle") : t("expense.newTitle")}</DialogTitle>
-          <DialogDescription>
-            {editing ? t("expense.editSubtitle") : t("expense.newSubtitle")}
-          </DialogDescription>
-        </DialogHeader>
-
-        <form
-          id="expense-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (valid && !busy) void onSubmit(quote.expectedBase).then(ok => { if (!ok) quote.reload(); });
-          }}
-          className="space-y-4"
-        >
-          {/* Amount first, and focused. It is the one thing every expense has, it is
-              what the person came to type, and everything below can be guessed. */}
-          <div className="space-y-2">
-            <Label htmlFor="amount">{t("expense.amount")}</Label>
-            <div className="flex gap-2">
-              <Input
-                id="amount"
-                type="text"
-                inputMode="decimal"
-                aria-invalid={quote.invalid || quote.tooSmall}
-                aria-describedby="expense-conversion"
-                autoComplete="off"
-                autoFocus
-                value={draft.amount}
-                onChange={(e) => setDraft({ amount: e.target.value })}
-                placeholder={quote.placeholder}
-                className="tabular h-14 flex-1 !text-3xl font-semibold"
-              />
-              <Select
-                value={draft.currency}
-                onValueChange={(v) => setDraft({ currency: String(v) })}
-              >
-                <SelectTrigger aria-label={t("createTrip.currency")} className="h-14 w-28">
-                  {/* SelectValue renders the raw value; without this the trigger shows
-                      "EUR" while the list shows "€ EUR". */}
-                  <SelectValue>
-                    {(value) => {
-                      const c = CURRENCIES.find((x) => x.code === value);
-                      return c ? `${c.symbol} ${c.code}` : String(value ?? "");
-                    }}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {CURRENCIES.map((c) => (
-                    <SelectItem key={c.code} value={c.code}>
-                      {c.symbol} {c.code}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <Conversion quote={quote} id="expense-conversion"/>
-          </div>
-
-          <div className="space-y-2">
-            <Label>{t("expense.paidBy")}</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {members.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setDraft({ paidBy: m.id })}
-                  aria-pressed={draft.paidBy === m.id}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg border py-1 pr-2.5 pl-1 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    draft.paidBy === m.id
-                      ? "border-primary/40 bg-primary/15 text-primary"
-                      : "border-border bg-secondary/50 text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <MemberAvatar emoji={m.emoji} size="sm" />
-                  {m.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <SplitEditor
-            members={members}
-            draft={draft}
-            setDraft={setDraft}
-            total={total}
-            base={base}
-            baseTotal={quote.baseAmount}
-            currency={draft.currency}
-            toggleSplit={toggleSplit}
-          />
-
-          <button
-            type="button"
-            onClick={() => setShowDetails(!showDetails)}
-            aria-expanded={showDetails}
-            aria-controls="expense-options"
-            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-dashed border-border px-3.5 py-2.5 text-left text-[13px] transition-colors outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span className="min-w-0">
-              <span className="block truncate font-medium">
-                {draft.description.trim() || categoryName(draft.category)}
-              </span>
-              <span className="block text-xs text-muted-foreground">{t("ledger.details")}</span>
-            </span>
-            <ChevronDown className={cn("size-4 shrink-0", showDetails && "rotate-180")} />
-          </button>
-
-          {showDetails && (
-            <div className="space-y-4" id="expense-options">
-              <div className="space-y-2">
-                <Label htmlFor="desc">
-                  {t("expense.description")}{" "}
-                  <span className="font-normal text-muted-foreground">
-                    ({t("settle.optional")})
-                  </span>
-                </Label>
-                <Input
-                  id="desc"
-                  value={draft.description}
-                  onChange={(e) => setDraft({ description: e.target.value })}
-                  placeholder={categoryName(draft.category)}
-                  className="h-11"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label>{t("expense.category")}</Label>
-                <div className="flex flex-wrap gap-1.5">
-                  {CATEGORIES.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setDraft({ category: cat.id })}
-                      aria-pressed={draft.category === cat.id}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        draft.category === cat.id
-                          ? "border-primary/40 bg-primary/15 text-primary"
-                          : "border-border bg-secondary/50 text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <CategoryIcon category={cat.id} className="size-3.5" />
-                      {categoryName(cat.id)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="expense-note">
-                  {t("expense.note")}{" "}
-                  <span className="font-normal text-muted-foreground">
-                    ({t("settle.optional")})
-                  </span>
-                </Label>
-                <Input
-                  id="expense-note"
-                  maxLength={500}
-                  value={draft.note}
-                  onChange={(e) => setDraft({ note: e.target.value })}
-                  placeholder={t("expense.notePlaceholder")}
-                  className="h-11"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="date">{t("expense.date")}</Label>
-                <Input
-                  id="date"
-                  type="date"
-                  value={draft.date}
-                  onChange={(e) => setDraft({ date: e.target.value })}
-                  className="h-11"
-                />
-              </div>
-
-              <ReceiptScanner
-                tripId={tripId}
-                receipt={draft.receipt}
-                onScanned={(fields, filename) =>
-                  setDraft({
-                    receipt: filename,
-                    ...(fields.merchant ? { description: fields.merchant } : {}),
-                    ...(fields.total ? { amount: String(fields.total) } : {}),
-                    ...(fields.currency ? { currency: fields.currency } : {}),
-                    ...(fields.date ? { date: fields.date } : {}),
-                    ...(fields.category ? { category: fields.category } : {}),
-                  })
-                }
-                onRemoved={() => setDraft({ receipt: undefined })}
-              />
-            </div>
-          )}
-        </form>
-
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            {t("common.cancel")}
-          </Button>
-          <Button type="submit" form="expense-form" disabled={!valid || busy}>
-            {busy ? <Loader2 className="size-4 animate-spin" /> : editing ? t("common.save") : t("trip.addExpense")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
+  amountChanged,
+  switchMode,
+  withPeople,
+  evaluate,
+  selected,
+  fillRemainder,
+  expenseBody,
+  type Draft,
+} from "./ledger/editor";
+import {
+  shares,
+  asItem,
+  bookValue,
+  asGroup,
+  type Group,
+  memberName,
+  modes,
+  modeLong,
+  hNumber,
+  type Item,
+} from "./ledger/model";
+import { CURRENCIES } from "@/lib/types";
+import { numberText, locale } from "./ledger/words";
+import {
+  useLocale,
+  Picker,
+  DateField,
+  Badge,
+  Avatar,
+  Bar,
+  categoryIds,
+  Rounding,
+  Prompt,
+  color,
+  Stack,
+} from "./ledger/ui";
+import { useCategoryName } from "@/components/category-icon";
+import { useServerError } from "@/i18n/provider";
+import type { Expense, Payment } from "@/lib/types";
+import type { TripData } from "./types";
+import { useConversion, Conversion } from "./conversion";
+import { toCents } from "@/lib/balances";
+import { AttachField, uploadPhoto, type Reading } from "./ledger/receipts";
+const icons = {
+  equal: Equal,
+  shares: ChartPie,
+  percent: Percent,
+  exact: Coins,
+};
+const jump = (id: string) => {
+  const section = document.getElementById(id);
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView({
+    block: "start",
+    behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "instant" : "smooth",
+  });
+};
+function startOfEdit(d: Draft, g: Group) {
+  return d.original ? g.items.find((x) => x.id === d.original?.id) : undefined;
 }
-
-/**
- * Splits an expense unevenly.
- *
- * Weights used to be the only option here — "1 and 1", which is 50/50 but says so to
- * nobody. Percent and exact amount are the two ways people actually describe a split,
- * and each row shows what it comes to in money, which is the number they wanted in the
- * first place.
- *
- * The server stores a proportion per member either way, so both modes map onto the same
- * field: percentages are proportions already, and amounts are proportions of the total.
- * That equivalence is also the trap — amounts that do not add up to the total would be
- * scaled to fit and silently change what everyone owes, so they have to add up before
- * the form will submit.
- */
-function SplitEditor({
-  members,
-  draft,
-  setDraft,
-  total,
-  base,
-  baseTotal,
-  currency,
-  toggleSplit,
-}: {
-  members: Member[];
-  draft: ExpenseDraft;
-  setDraft: (patch: Partial<ExpenseDraft>) => void;
-  total: number;
-  base: string;
-  baseTotal?: number;
-  currency: string;
-  toggleSplit: (id: string) => void;
-}) {
-  const fmt = useAmountFormatter(currency);
-  const t = useT();
-  const included = members.filter((m) => draft.splitAmong.includes(m.id));
-
-  const { sum, off, invalid, balanced, portions, positive } = splitInfo(draft, total);
-  const group = useAmountFormatter(base);
-  const inBase = balanced && baseTotal !== undefined && currency !== base;
-  const converted = inBase ? divideCents(toCents(baseTotal), positive, "ledger") : {};
-  const valueOf = (id: string) => parseMoney(draft.splitValues[id] ?? "") || 0;
-
-  const changeMode = (mode: SplitMode) => {
-    if (mode === draft.splitMode) return;
-    if (mode === "equal") {
-      setDraft({ splitMode: mode, splitValues: {} });
-      return;
-    }
-    const weights = positive.length ? positive : draft.splitAmong.map((id): [string, number] => [id, 1]);
-    const values = splitValues(draft.splitAmong, weights, mode === "amount" ? toCents(total) : 10000);
-    setDraft({ splitMode: mode, splitValues: values });
-  };
-
-  /**
-   * Puts whatever is missing on one member, so the last row does not need mental
-   * arithmetic. Clamped at zero: when the others already add up to more than the whole
-   * expense, the fix is to lower one of theirs, not to give this one a negative share.
-   */
-  const giveRemainder = (id: string) => {
-    const corrected = Math.max(0, toAmount(toCents(valueOf(id)) - toCents(off)));
-    setDraft({ splitValues: { ...draft.splitValues, [id]: String(corrected) } });
-  };
-
+type SplitProps = {
+  g: Group;
+  me: string;
+  ledger: ReturnType<typeof bookValue>;
+  d: Draft;
+  set: (d: Draft) => void;
+  ev: ReturnType<typeof evaluate>;
+  tried: boolean;
+};
+function SplitEditor({ g, me, ledger, d, set, ev, tried }: SplitProps) {
+  const { t, money, lang, names } = useLocale();
+  const { allocations, base, price, off, issue, validPrice, weights } = ev;
+  const old = startOfEdit(d, g),
+    oldNet = old ? (old.paid === me ? old.base : 0) - (shares(old)[me] ?? 0) : 0;
+  const current = ledger.byId(me)?.balance ?? 0;
+  const future = current - oldNet + (d.who === me ? base : 0) - (allocations[me] ?? 0);
+  const isEqual = d.mode === "equal",
+    exact = d.mode === "exact",
+    percentage = d.mode === "percent";
+  const original = d.currency !== g.currency;
+  const mismatch = !!off && (percentage || (exact && validPrice));
+  const message = issue
+    ? t(issue, {
+        n: percentage
+          ? numberText(lang, Math.abs(off), true) + " %"
+          : money(Math.abs(off), d.currency),
+      })
+    : "";
+  const sum = weights.reduce((s, [, v]) => s + v, 0);
+  const value = (v: number) =>
+    percentage ? numberText(lang, v, true) + " %" : money(v, d.currency);
+  const allocated = validPrice && !issue;
+  const all = g.people.every((m) => d.ids.includes(m.id));
   return (
-    <div className="space-y-2">
-      <div className="tb-ledger-modes flex flex-wrap items-center justify-between gap-1">
-        <Label>{t("expense.splitAmong")}</Label>
-        <div className="flex gap-0.5 rounded-lg bg-secondary p-0.5">
-          {([
-            ["equal", t("expense.equal")],
-            ["percent", "%"],
-            ["amount", currencySymbol(currency)],
-          ] as const).map(([mode, label]) => (
+    <section className="card split-card" id="split" tabIndex={-1} aria-labelledby="split-title">
+      <button className="back-general" onClick={() => jump("general")}>
+        <ArrowUp size={15} />
+        <span>{d.text.trim() || t(d.cat)}</span>
+      </button>
+      <div className="section-title">
+        <h2 id="split-title">{t("split")}</h2>
+        <span className="muted">{names(d.ids.length)}</span>
+      </div>
+      <div role="group" className="methods" aria-label={t("splitHow")}>
+        {modes.map((mode) => {
+          const Icon = icons[mode];
+          return (
             <button
               key={mode}
-              type="button"
-              onClick={() => changeMode(mode)}
-              aria-pressed={draft.splitMode === mode}
-              aria-label={mode === "amount" ? t("expense.amount") : label}
-              className={cn(
-                "min-w-9 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                draft.splitMode === mode
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
+              aria-pressed={mode === d.mode}
+              data-mode={mode}
+              title={t(modeLong[mode])}
+              onClick={() => {
+                if (mode !== d.mode) set(switchMode(d, lang, mode));
+              }}
             >
-              {label}
+              <Icon size={18} />
+              {mode === "percent" ? (
+                <>
+                  <span aria-hidden="true">%</span>
+                  <span className="sr-only">{t(mode)}</span>
+                </>
+              ) : (
+                <span>{t(mode)}</span>
+              )}
             </button>
-          ))}
-        </div>
+          );
+        })}
       </div>
-
-      <div className="tb-ledger-shares space-y-1.5">
-        {members.map((m) => {
-          const inSplit = draft.splitAmong.includes(m.id);
+      <div className="share-head">
+        <strong>{t(modeLong[d.mode])}</strong>
+        {!all ? (
+          <button
+            className="link"
+            onClick={() =>
+              set(
+                withPeople(
+                  d,
+                  lang,
+                  g.people.map((m) => m.id),
+                ),
+              )
+            }
+          >
+            {t("allIn")}
+          </button>
+        ) : (
+          <span className="num">{validPrice ? money(base) : "—"}</span>
+        )}
+      </div>
+      <Bar g={g} parts={allocated ? d.ids.map((id) => [id, allocations[id]]) : weights} />
+      <div className="parts">
+        {g.people.map((m) => {
+          const id = m.id,
+            included = d.ids.includes(id),
+            raw = d.weights[id] ?? "",
+            w = hNumber(raw);
+          const visibleSum = allocated && included;
+          const last = included && d.ids.length === 1;
           return (
             <div
-              key={m.id}
-              className={cn(
-                "tb-ledger-share flex items-center gap-2 rounded-lg border p-1.5 transition-colors",
-                draft.splitMode !== "equal" && inSplit && "tb-ledger-share-edit",
-                inSplit ? "border-border bg-secondary/40" : "border-transparent opacity-45"
-              )}
+              key={id}
+              className={"part-edit" + (included ? "" : " excluded") + (isEqual ? " auto" : "")}
             >
-              <button
-                type="button"
-                onClick={() => toggleSplit(m.id)}
-                aria-pressed={inSplit}
-                className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <MemberAvatar emoji={m.emoji} size="sm" />
-                <span className="truncate text-sm">{m.name}</span>
-              </button>
-
-              {inSplit && draft.splitMode !== "equal" && (
-                <div className="flex shrink-0 items-center gap-1">
-                  <Input
-                    type="text"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    aria-invalid={!Number.isFinite(parseMoney(draft.splitValues[m.id] ?? ""))}
-                    aria-label={
-                      draft.splitMode === "amount"
-                        ? `${t("expense.amount")}: ${m.name}`
-                        : `%: ${m.name}`
-                    }
-                    value={draft.splitValues[m.id] ?? ""}
-                    onChange={(e) =>
-                      setDraft({ splitValues: { ...draft.splitValues, [m.id]: e.target.value } })
-                    }
-                    className="tabular h-9 w-20 text-right"
-                  />
-                  <span className="w-4 text-xs text-muted-foreground">
-                    {draft.splitMode === "percent" ? "%" : currencySymbol(currency)}
-                  </span>
-                </div>
-              )}
-
-              {/* The point of all this: what it actually costs them. */}
-              {inSplit && (
-                <span className="tb-ledger-portion text-right text-sm tabular">
-                  {total > 0 && balanced ? fmt(toAmount(portions[m.id] ?? 0)) : "—"}
-                  {inBase && <small>{group(toAmount(converted[m.id] ?? 0))}</small>}
+              <label className="include">
+                <input
+                  type="checkbox"
+                  name="members"
+                  value={id}
+                  checked={included}
+                  disabled={last}
+                  title={last ? t("lastSeat") : undefined}
+                  onChange={() => set(selected(d, id, lang, g))}
+                  aria-label={t(included ? "exclude" : "addTo", {
+                    name: m.name,
+                  })}
+                />
+                <span className="ck">
+                  <Check size={14} strokeWidth={3} />
                 </span>
+                <Avatar g={g} id={id} size={32} />
+                <span className="grow">
+                  <b>{m.name}</b>
+                  {d.who === id ? (
+                    <small>{t("payerMark")}</small>
+                  ) : id === me ? (
+                    <small>{t("you")}</small>
+                  ) : null}
+                </span>
+              </label>
+              {!included ? (
+                <span className="muted">{t("excluded")}</span>
+              ) : (
+                <>
+                  {!isEqual && (
+                    <label className="portion">
+                      <input
+                        aria-label={m.name + " · " + t(d.mode)}
+                        aria-invalid={!w && (tried || !!raw)}
+                        inputMode="decimal"
+                        type="text"
+                        maxLength={14}
+                        autoComplete="off"
+                        value={raw}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) =>
+                          set({
+                            ...d,
+                            dirty: true,
+                            autoExact: false,
+                            weights: { ...d.weights, [id]: e.target.value },
+                          })
+                        }
+                      />
+                      {(percentage || exact) && <span>{percentage ? "%" : d.currency}</span>}
+                    </label>
+                  )}
+                  {(!exact || original) && (
+                    <strong className="num">{visibleSum ? money(allocations[id]) : "—"}</strong>
+                  )}
+                </>
               )}
             </div>
           );
         })}
       </div>
-
-      {balanced && positive.length < included.length &&
-        <p className="text-xs text-muted-foreground">{t("ledger.zero")}</p>}
-      {balanced && draft.splitMode === "equal" && total > 0 && toCents(total) % included.length !== 0 &&
-        <p className="text-xs text-muted-foreground">{t("ledger.cent")}</p>}
-      {invalid ? <p role="status" className="text-xs text-warning">{t("ledger.badShare")}</p>
-        : draft.splitMode !== "equal" && (
-        <div className="flex items-center justify-between gap-2 px-1.5 text-xs" role="status">
-          <span className={cn("tabular", balanced ? "text-muted-foreground" : "text-warning")}>
-            {draft.splitMode === "percent"
-              ? t("expense.ofHundred", { sum })
-              : t("expense.ofTotal", {
-                  sum: fmt(sum),
-                  total: fmt(total),
-                })}
+      <div className="split-check" aria-live="polite">
+        {(percentage || exact) && !!d.ids.length && (
+          <div className="total-split">
+            <span>{t("splitTotal")}</span>
+            <b className={"num " + (mismatch ? "minus" : "")}>
+              {value(sum)} / {value(percentage ? 10000 : price)}
+            </b>
+            {!issue && <Check size={16} className="plus" />}
+          </div>
+        )}
+        {issue && (tried || d.amount || !exact) && (
+          <div className="adjust">
+            <span className="minus">{message}</span>
+            {mismatch && !!d.ids.length && (
+              <button
+                className="link"
+                data-action="rest"
+                onClick={() => set(fillRemainder(d, lang))}
+              >
+                <RefreshCw size={14} />
+                {t("balanceRest")}
+              </button>
+            )}
+          </div>
+        )}
+        {isEqual && allocated && <Rounding g={g} ids={d.ids} base={base} />}
+        {d.ids.length === 1 && (
+          <span className="hint">
+            <Info size={15} />
+            {t("lastSeat")}
           </span>
-
-          {balanced ? (
-            <span className="flex items-center gap-1 text-primary">
-              <Check className="size-3.5" />
-              {t("expense.addsUp")}
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => giveRemainder(included[included.length - 1].id)}
-              disabled={included.length === 0 || off > valueOf(included.at(-1)?.id ?? "")}
-              className="rounded text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {t(off > 0 ? "expense.overBy" : "expense.shortBy", {
-                amount:
-                  draft.splitMode === "percent"
-                    ? `${Math.abs(off)}%`
-                    : fmt(Math.abs(off)),
-              })}
-              {` — ${t("expense.fix")}`}
-            </button>
-          )}
+        )}
+        {isEqual && d.ids.length > 1 && !issue && (!allocated || base % d.ids.length === 0) && (
+          <span className="hint">
+            <Info size={15} />
+            {t("seatHint")}
+          </span>
+        )}
+        {d.mode === "shares" && d.ids.length > 1 && !issue && (
+          <span className="hint">
+            <Info size={15} />
+            {t("ratioHint", {
+              name: memberName(g, d.ids[0]),
+              own: numberText(lang, weights[0][1], true),
+              total: numberText(lang, sum, true),
+            })}
+          </span>
+        )}
+        {original && validPrice && (
+          <span className="hint">{t("converted", { code: g.currency })}</span>
+        )}
+      </div>
+      {me && (
+        <div className="change">
+          <div>
+            <span>{t("balance")}</span>
+            <strong className="num">{money(current, g.currency, true)}</strong>
+          </div>
+          <ArrowRight />
+          <div>
+            <span>{t("after")}</span>
+            <strong className={"num " + (allocated ? color(future) : "")}>
+              {allocated ? money(future, g.currency, true) : "—"}
+            </strong>
+          </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }
-
-interface ScannedFields {
-  merchant?: string;
-  total?: number;
-  currency?: string;
-  date?: string;
-  category?: string;
+export interface ExpenseStart {
+  original?: Expense;
+  editing?: boolean;
+  focus?: "split" | "receipt";
+  version: number;
 }
-
-/**
- * Photograph a receipt and let a vision model fill the form in.
- *
- * The photo is uploaded and read in one request, and whatever comes back is applied to
- * the fields the model was confident about — anything it omitted is simply left alone.
- * The OCR is a shortcut over a form that still works perfectly well by hand, so every
- * failure here is quiet: the photo stays attached, the fields stay as they were, and
- * nothing blocks.
- */
-function ReceiptScanner({
-  tripId,
-  receipt,
-  onScanned,
-  onRemoved,
-}: {
-  tripId: string;
-  receipt?: string;
-  onScanned: (fields: ScannedFields, filename: string) => void;
-  onRemoved: () => void;
-}) {
-  // Una sola pregunta al montar: es una propiedad de la instancia, no cambia mientras
-  // alguien rellena un gasto.
-  const [ocr, setOcr] = useState<"off" | "local" | "cloud">("off");
-  useEffect(() => {
-    let cancelado = false;
-    fetch("/api/auth/me")
-      .then((r) => (r.ok ? r.json() : {}))
-      .then((d: { ocr?: "off" | "local" | "cloud" }) => !cancelado && setOcr(d.ocr ?? "off"))
-      .catch(() => {});
+type Props = {
+  trip: TripData;
+  view: { expenses: Expense[]; payments: Payment[] } | null;
+  start: ExpenseStart;
+  sheet: boolean;
+  onClose: () => void;
+  onRemove?: (e: Expense) => Promise<boolean>;
+  onSubmit: (body: Record<string, unknown>, editing: boolean) => Promise<boolean>;
+};
+export function ExpenseDialog({ trip, view, start, sheet, onClose, onSubmit, onRemove }: Props) {
+  const { t, money, lang } = useLocale(),
+    categoryName = useCategoryName(),
+    serverError = useServerError();
+  const g = useMemo(() => asGroup(trip, view), [trip, view]);
+  const ledger = useMemo(() => bookValue(g), [g]);
+  const me = trip.you ?? "";
+  const [item] = useState(() => (start.original ? asItem(trip.id, start.original) : undefined));
+  const [d, update] = useState(() => draft(g, me || g.people[0]?.id || "", lang, item));
+  const [busy, saving] = useState(false),
+    [loading, reading] = useState(false),
+    [tried, validate] = useState(false),
+    [removing, remove] = useState(false),
+    [leaving, ask] = useState(false),
+    [error, fail] = useState(""),
+    [note, expand] = useState(!!d.note);
+  const savingNow = useRef(false);
+  const conversion = useConversion(
+    true,
+    { currency: d.currency, amount: d.amount, date: d.day },
+    g.currency,
+    start.editing ? start.original : undefined,
+  );
+  const ev = evaluate(d, conversion.baseAmount ? toCents(conversion.baseAmount) : 0);
+  const { price, valid, validPrice, validDay } = ev;
+  const stale =
+    trip.version !== start.version &&
+    (!!start.editing ||
+      !g.people.some((p) => p.id === d.who) ||
+      d.ids.some((id) => !g.people.some((p) => p.id === id)));
+  const disabled = busy || loading || stale;
+  const shell = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const dialog = shell.current;
+    const scroll = document.body.style.overflow;
+    if (dialog) {
+      dialog.showModal();
+      document.body.style.overflow = "hidden";
+    } else window.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
     return () => {
-      cancelado = true;
+      if (dialog) {
+        dialog.close();
+        document.body.style.overflow = scroll;
+      }
     };
   }, []);
-
-  const t = useT();
-  const serverError = useServerError();
-  const [busy, setBusy] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const upload = async (file: File) => {
-    setBusy(true);
-    try {
-      const form = new FormData();
-      form.append("photo", file);
-
-      const res = await fetch(`/api/trips/${tripId}/receipt`, { method: "POST", body: form });
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        toast.error(serverError(data, "expense.scanFailed"));
-        return;
-      }
-
-      onScanned(data.fields ?? {}, data.receipt);
-      toast[data.fields ? "success" : "info"](
-        data.fields ? t("expense.scanned") : t("expense.scanFailed")
-      );
-    } catch {
-      toast.error(t("common.serverUnreachable"));
-    } finally {
-      setBusy(false);
-      // Cleared so choosing the same file twice still fires a change event.
-      if (inputRef.current) inputRef.current.value = "";
-    }
+  const closeEdit = () => {
+    if (savingNow.current) return;
+    if (d.dirty) ask(true);
+    else onClose();
   };
-
-  if (receipt) {
-    return (
-      <div className="flex items-center gap-3 rounded-xl border border-border bg-secondary/40 p-2">
-        <img
-          src={`/api/trips/${tripId}/receipt?file=${encodeURIComponent(receipt)}`}
-          alt={t("expense.receipt")}
-          className="size-14 shrink-0 rounded-lg object-cover"
-        />
-        <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-          {t("expense.receipt")}
-        </span>
-        <Button type="button" variant="ghost" size="sm" onClick={onRemoved}>
-          {t("expense.removePhoto")}
-        </Button>
-      </div>
-    );
+  // Register once for the entire editor lifetime. During a history traversal
+  // the parent can synchronously re-render, so replacing this listener on
+  // every keystroke risks missing the Back event on Chromium.
+  const pop = useEffectEvent((e: PopStateEvent) => {
+    e.stopImmediatePropagation();
+    if (!savingNow.current && !d.dirty && !removing && !leaving) {
+      onClose();
+      return;
+    }
+    history.pushState({ ...history.state, tabupEntry: true }, "");
+    if (!savingNow.current) {
+      if (removing) remove(false);
+      else ask(true);
+    }
+  });
+  const key = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== "Escape" || sheet || document.querySelector("dialog[open]")) return;
+    e.preventDefault();
+    closeEdit();
+  });
+  const unload = useEffectEvent((e: BeforeUnloadEvent) => {
+    if (!d.dirty && !savingNow.current) return;
+    e.preventDefault();
+    e.returnValue = true;
+  });
+  useLayoutEffect(() => {
+    window.addEventListener("popstate", pop, true);
+    window.addEventListener("beforeunload", unload);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("popstate", pop, true);
+      window.removeEventListener("beforeunload", unload);
+      window.removeEventListener("keydown", key);
+    };
+  }, []);
+  const set = (next: Draft) => {
+    fail("");
+    update(next);
+  };
+  const patch = (changes: Partial<Draft>) => set({ ...d, ...changes, dirty: true });
+  const currencyNames = new Intl.DisplayNames(locale[lang], {
+    type: "currency",
+  });
+  useEffect(() => {
+    const target = start.focus;
+    if (!target) return;
+    if (target === "split" || target === "receipt") {
+      const tid = requestAnimationFrame(() => {
+        const element = document.getElementById(target);
+        element?.focus({ preventScroll: true });
+        element?.scrollIntoView({ block: "nearest" });
+      });
+      return () => cancelAnimationFrame(tid);
+    }
+  }, [start.focus]);
+  async function save() {
+    if (disabled || savingNow.current) return;
+    validate(true);
+    if (!valid || !conversion.ready) {
+      jump(!price ? "amount" : !validDay ? "general" : ev.issue ? "split" : "amount");
+      return;
+    }
+    savingNow.current = true;
+    saving(true);
+    fail("");
+    try {
+      let data = d;
+      if (d.ticket?.photo) {
+        const { ticket } = await uploadPhoto(g.id, trip.youAccount, d.ticket.photo);
+        data = { ...d, ticket };
+        update(data);
+      }
+      const body = expenseBody(
+        data,
+        !!start.editing,
+        conversion.expectedBase,
+        start.version,
+        categoryName(d.cat),
+      );
+      if (await onSubmit(body, !!start.editing)) return;
+    } catch (e) {
+      fail(serverError(e, "expense.saveFailed"));
+    }
+    savingNow.current = false;
+    saving(false);
   }
-
-  return (
-    <>
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/*"
-        // capture="environment" opens the rear camera straight away on a phone, which
-        // is the whole point at a restaurant table.
-        capture="environment"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) upload(file);
+  function attach(ticket?: Draft["ticket"], info?: Reading) {
+    update((current) => {
+      const next = { ...current, ticket, dirty: true };
+      if (!info) return next;
+      if (info.merchant && !current.text) next.text = info.merchant;
+      if (
+        !current.titleChanged &&
+        !current.text &&
+        categoryIds.includes(info.category as Item["cat"])
+      )
+        next.cat = info.category as Item["cat"];
+      if (!start.editing && !current.amount) {
+        if (info.date && /^\d{4}-\d{2}-\d{2}$/.test(info.date)) next.day = info.date;
+        if (info.currency && CURRENCIES.some((c) => c.code === info.currency))
+          next.currency = info.currency;
+        if (info.total && info.total > 0)
+          return amountChanged(next, numberText(lang, toCents(info.total)), lang);
+      }
+      return next;
+    });
+  }
+  function amount(v: string) {
+    set(amountChanged(d, v, lang));
+  }
+  const amountError = (tried || !!d.amount) && !price;
+  const content = (
+    <div className="tu-trip-ledger">
+      <div className="workspace editing">
+        <div className="composer" ref={heading} tabIndex={-1}>
+          <div className="composer-heading">
+            <button
+              className="icon-only outline"
+              aria-label={t("back")}
+              onClick={() => closeEdit()}
+            >
+              <ArrowLeft />
+            </button>
+            <div>
+              <span>
+                {g.name} <ChevronRight size={13} /> {t("expenses")}
+              </span>
+              <h1>{t(start.editing ? "editExpense" : "newExpense")}</h1>
+            </div>
+            {start.editing && item && onRemove && (
+              <button
+                className="danger icon-only"
+                aria-label={t("delete")}
+                title={t("delete")}
+                disabled={disabled}
+                onClick={() => remove(true)}
+              >
+                <Trash2 />
+              </button>
+            )}
+          </div>
+          {stale && (
+            <p className="alert card" role="alert">
+              {t("conflict")}
+            </p>
+          )}
+          <fieldset className="columns editor-columns" disabled={busy}>
+            <section className="card general" id="general" tabIndex={-1} aria-label={t("general")}>
+              <div className="money-block">
+                <label htmlFor="amount" className="control-label">
+                  {t(d.currency === g.currency ? "amount" : "original")}
+                </label>
+                <div className="money-field">
+                  <input
+                    id="amount"
+                    className={"num magnitude" + (d.amount.length > 8 ? " long" : "")}
+                    type="text"
+                    autoComplete="off"
+                    inputMode="decimal"
+                    maxLength={14}
+                    placeholder={numberText(lang, 0)}
+                    value={d.amount}
+                    aria-invalid={amountError}
+                    onChange={(e) => amount(e.currentTarget.value)}
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                  <label className="currency">
+                    <span>{d.currency}</span>
+                    <ChevronDown size={17} />
+                    <select
+                      aria-label={t("moneyLabel")}
+                      value={d.currency}
+                      onChange={(e) =>
+                        patch({
+                          currency: e.currentTarget.value as Item["currency"],
+                        })
+                      }
+                    >
+                      {CURRENCIES.map(({ code }) => (
+                        <option key={code} value={code}>
+                          {code} · {currencyNames.of(code)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                {amountError && (
+                  <p className="alert hint" role="alert">
+                    {t("badAmount")}
+                  </p>
+                )}
+                {d.currency !== g.currency && price > 0 && (
+                  <div className="rate">
+                    <Conversion quote={conversion} id="entry-conversion" />
+                    {start.editing && item && !conversion.saved && (
+                      <small>
+                        {t("before")} · {money(item.price, item.currency)} → {money(item.base)}
+                      </small>
+                    )}
+                    {conversion.saved && <p className="hint">{t("rateHint")}</p>}
+                  </div>
+                )}
+                {start.editing &&
+                  item &&
+                  item.currency !== g.currency &&
+                  d.currency === g.currency && (
+                    <div className="rate">
+                      <div className="rate-title">
+                        <span>{t("before")}</span>
+                        <strong className="num">
+                          {money(item.price, item.currency)} → {money(item.base)}
+                        </strong>
+                      </div>
+                      <p className="hint">{t("nowBase")}</p>
+                    </div>
+                  )}
+              </div>
+              <label>
+                <span className="control-label">
+                  {t("concept")}
+                  <span className="optional">{t("optional")}</span>
+                </span>
+                <input
+                  id="text"
+                  className="text-input"
+                  placeholder={t("autoTitle", { name: t(d.cat) })}
+                  maxLength={200}
+                  autoComplete="off"
+                  value={d.text}
+                  onChange={(e) => patch({ text: e.currentTarget.value, titleChanged: true })}
+                />
+              </label>
+              <div className="pair-fields">
+                <div>
+                  <span className="control-label">{t("payer")}</span>
+                  <Picker
+                    value={d.who}
+                    title={t("payer")}
+                    icon={<Avatar g={g} id={d.who} size={24} />}
+                    items={g.people.map((p) => ({
+                      key: p.id,
+                      text: p.name + (me === p.id ? " · " + t("you") : ""),
+                    }))}
+                    set={(who) => patch({ who })}
+                  />
+                </div>
+                <div>
+                  <span className="control-label">{t("date")}</span>
+                  <DateField s={d.day} set={(day) => patch({ day })} />
+                  {tried && !validDay && (
+                    <span role="alert" className="alert hint">
+                      {t("badDate")}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="cat-line">
+                <div className="grow">
+                  <span className="control-label">{t("category")}</span>
+                  <Picker
+                    value={d.cat}
+                    title={t("category")}
+                    icon={<Badge cat={d.cat} />}
+                    items={categoryIds.map((key) => ({ key, text: t(key) }))}
+                    set={(cat) => patch({ cat })}
+                  />
+                </div>
+                {!note && (
+                  <button className="link add-note" onClick={() => expand(true)}>
+                    <Plus size={15} />
+                    {t("addNote")}
+                  </button>
+                )}
+              </div>
+              {note && (
+                <label className="add-note-label">
+                  <span className="control-label">
+                    <NotebookPen size={14} />
+                    {t("notes")}
+                  </span>
+                  <textarea
+                    rows={2}
+                    className="text-input"
+                    placeholder={t("noteHint")}
+                    value={d.note}
+                    maxLength={500}
+                    onChange={(e) => patch({ note: e.currentTarget.value, noteChanged: true })}
+                  />
+                </label>
+              )}
+              <button className="mobile-jump" onClick={() => jump("split")}>
+                <Stack g={g} ids={d.ids} limit={3} />
+                <span>{t(modeLong[d.mode])}</span>
+                <ArrowDown size={16} />
+              </button>
+              <AttachField
+                ticket={d.ticket}
+                account={trip.youAccount}
+                tripId={trip.id}
+                update={attach}
+                mismatch={
+                  !!item?.ticket &&
+                  item.ticket.file === d.ticket?.file &&
+                  (item.price !== price || item.currency !== d.currency)
+                }
+                disabled={disabled}
+                loading={loading}
+                setLoading={reading}
+              />
+            </section>
+            <SplitEditor {...{ g, me, ledger, d, set, ev, tried }} />
+          </fieldset>
+          {error && (
+            <p className="hint alert" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="save-line">
+            <button className="link muted cancel-edit" onClick={() => closeEdit()}>
+              {t("cancel")}
+            </button>
+            <button className="mini-share" onClick={() => jump("split")} title={t("jump")}>
+              <UsersRound size={17} />
+              <span>
+                {t("yourShare")}
+                <b className="num">
+                  {validPrice && !ev.issue ? money(ev.allocations[me] ?? 0) : "—"}
+                </b>
+              </span>
+            </button>
+            <button
+              className="btn"
+              data-action="save"
+              onClick={save}
+              disabled={disabled || conversion.waiting || conversion.tooSmall}
+            >
+              <Check />
+              {t(busy ? "saving" : start.editing ? "save" : "saveExpense")}
+            </button>
+          </div>
+          {removing && (
+            <Prompt
+              title="deleteQ"
+              body={t("deleteHint")}
+              ok="delete"
+              onCancel={() => remove(false)}
+              onConfirm={async () => {
+                if (!item || !onRemove || disabled || savingNow.current) return;
+                savingNow.current = true;
+                saving(true);
+                remove(false);
+                const deleted = await onRemove(item.raw);
+                savingNow.current = false;
+                if (!deleted) saving(false);
+              }}
+            />
+          )}
+          {leaving && (
+            <Prompt title="leave" dismiss="stay" onCancel={() => ask(false)} onConfirm={onClose} />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+  return sheet ? (
+    createPortal(
+      <dialog
+        aria-label={t("newExpense")}
+        className="entry-shell"
+        ref={shell}
+        onCancel={(e) => {
+          e.preventDefault();
+          closeEdit();
         }}
-      />
-      <Button
-        type="button"
-        variant="outline"
-        className="h-11 w-full border-dashed"
-        disabled={busy}
-        onClick={() => inputRef.current?.click()}
       >
-        {busy ? (
-          <>
-            <Loader2 className="size-4 animate-spin" />
-            {t("expense.scanning")}
-          </>
-        ) : (
-          <>
-            <Camera className="size-4" />
-            {/* Sin lectura, el botón hace una sola cosa y se llama por ella: adjuntar.
-                Llamarlo "escanear" prometería algo que esta instancia no hace. */}
-            {ocr === "off" ? t("expense.attach") : t("expense.scan")}
-          </>
-        )}
-      </Button>
-      {/*
-        Dicho antes de pulsar, no después.
-
-        El modelo que lee un ticket arrugado no cabe en la máquina que sirve esto, así
-        que en la configuración por defecto —y en la instancia pública— Ollama reenvía
-        la foto a su servicio. Estaba escrito en el README y en un comentario del
-        código: los dos sitios donde no mira quien está fotografiando un ticket encima
-        de una mesa. Si el modelo configurado sí corre en local, esta línea no aparece,
-        porque entonces no sería verdad.
-      */}
-      {ocr === "cloud" && <p className="text-xs text-warning">{t("expense.scanLeaves")}</p>}
-      {ocr === "off" && <p className="text-xs text-muted-foreground">{t("expense.attachOnly")}</p>}
-    </>
+        {content}
+      </dialog>,
+      document.body,
+    )
+  ) : (
+    <main>{content}</main>
   );
 }

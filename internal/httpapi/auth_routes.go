@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/Ulzuhan/tabup/internal/apierr"
 	"github.com/Ulzuhan/tabup/internal/auth"
@@ -147,6 +148,10 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 
 	if !auth.IsValidEmail(email) {
 		fail(w, apierr.InvalidEmail, http.StatusBadRequest)
+		return
+	}
+	if invite != nil && invite.targetEmail != "" && !strings.EqualFold(invite.targetEmail, jsstr.Trim(email)) {
+		fail(w, apierr.InviteExpired, http.StatusNotFound)
 		return
 	}
 	if n := jsstr.Len(name); n == 0 || n > 80 {

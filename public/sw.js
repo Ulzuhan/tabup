@@ -46,6 +46,18 @@ self.addEventListener("install", (event) => {
   );
 });
 
+// Invitations may contain the invited person's balance. Receipts are
+// participant-only photos. Neither is an offline page or a cached API read.
+const privateView = url => url.pathname.startsWith("/join/") ||
+  /^\/api\/trips\/[^/]+\/receipt\/?$/.test(url.pathname);
+async function forgetPrivateViews() {
+  for (const name of [SHELL,DATA]) {
+    const cache=await caches.open(name);
+    const entries=(await cache.keys()).filter(request=>privateView(new URL(request.url)));
+    await Promise.all(entries.map(request=>cache.delete(request)));
+  }
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
@@ -53,6 +65,7 @@ self.addEventListener("activate", (event) => {
       .then((names) =>
         Promise.all(names.filter((n) => !n.startsWith(VERSION)).map((n) => caches.delete(n)))
       )
+      .then(forgetPrivateViews)
       .then(() => self.clients.claim())
   );
 });
@@ -151,7 +164,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || privateView(url)) return;
 
   // Session state must never come from a cache: a stale /api/auth/me would show the
   // wrong person as signed in.
@@ -224,6 +237,13 @@ async function networkFirstPage(request) {
     const cached = await caches.match(request);
     if (cached) return cached;
 
+    // Tabs and selected expenses only change the query string. Reuse the
+    // shell for this same group, never a different trip or a join page.
+    if (/^\/trip\/[a-f0-9]{8,32}$/.test(new URL(request.url).pathname)) {
+      const shell = await caches.open(SHELL);
+      const sameGroup = await shell.match(request, { ignoreSearch: true });
+      if (sameGroup) return sameGroup;
+    }
     const root = await caches.match("/");
     if (root) return root;
 

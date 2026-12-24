@@ -197,10 +197,6 @@ func (s *Server) loadTripForWrite(w http.ResponseWriter, r *http.Request, id str
 	if !ok {
 		return nil, nil, false
 	}
-	if owner := r.Header.Get("X-TabUp-Account"); owner != "" && owner != authz.User.ID {
-		fail(w, apierr.SigninRequired, http.StatusUnauthorized)
-		return nil, nil, false
-	}
 	trip, err := store.GetTrip(r.Context(), s.db, id)
 	if err != nil {
 		s.internalError(w, r, err)
@@ -328,6 +324,11 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 			in.ClientID = tripPtr(clientID)
 		}
 
+		in.SplitMode, _ = body.String("splitMode")
+		if !in.ValidSplit() {
+			fail(w, apierr.BadJSON, http.StatusBadRequest)
+			return nil
+		}
 		expense, err := store.AddExpense(ctx, s.db, id, in)
 		if err != nil {
 			return err
@@ -390,6 +391,10 @@ func (s *Server) updateExpense(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 
+		if body.Has("expectedVersion") && body.Raw("expectedVersion") != float64(trip.Version) {
+			fail(w, apierr.EntryChanged, http.StatusConflict)
+			return nil
+		}
 		newPaidBy := body.Raw("paidBy")
 		if !tripTruthy(newPaidBy) {
 			newPaidBy = existing.PaidBy
@@ -538,6 +543,14 @@ func (s *Server) updateExpense(w http.ResponseWriter, r *http.Request) {
 			in.ExchangeRate = exchange
 		}
 
+		in.SplitMode, _ = body.String("splitMode")
+		if !body.Has("splitMode") && !body.Has("splitShares") && !body.Has("splitAmong") && !moneyMoved {
+			in.SplitMode = existing.SplitMode
+		}
+		if !in.ValidSplit() {
+			fail(w, apierr.BadJSON, http.StatusBadRequest)
+			return nil
+		}
 		updated, err := store.UpdateExpense(ctx, s.db, id, expenseID, in)
 		if err != nil {
 			return err
@@ -545,6 +558,9 @@ func (s *Server) updateExpense(w http.ResponseWriter, r *http.Request) {
 		if updated == nil {
 			fail(w, apierr.SaveFailed, http.StatusInternalServerError)
 			return nil
+		}
+		if existing.Receipt != nil && (updated.Receipt == nil || *updated.Receipt != *existing.Receipt) {
+			s.releaseReceipt(ctx, id, existing.Receipt)
 		}
 		s.logTripActivity(ctx, id, user, "expenseEdited", tripPtr(updated.Description))
 		writeJSON(w, http.StatusOK, updated)
@@ -589,6 +605,10 @@ func (s *Server) deleteExpense(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	if trip != nil && body.Has("expectedVersion") && body.Raw("expectedVersion") != float64(trip.Version) {
+		fail(w, apierr.EntryChanged, http.StatusConflict)
+		return
+	}
 	var gone *store.Expense
 	if trip != nil {
 		for i := range trip.Expenses {
@@ -611,10 +631,8 @@ func (s *Server) deleteExpense(w http.ResponseWriter, r *http.Request) {
 		subject = tripPtr(gone.Description)
 	}
 	s.logTripActivity(ctx, id, authz.User, "expenseDeleted", subject)
-	if gone != nil && gone.Receipt != nil && *gone.Receipt != "" {
-		if err := s.deps.Receipts.Delete(ctx, id, *gone.Receipt); err != nil {
-			s.logger.Printf("[tabup] delete receipt %s/%s: %v", id, *gone.Receipt, err)
-		}
+	if gone != nil {
+		s.releaseReceipt(ctx, id, gone.Receipt)
 	}
 	writeJSON(w, http.StatusOK, orderedObject{{"success", true}})
 }

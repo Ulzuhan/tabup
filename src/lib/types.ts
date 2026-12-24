@@ -63,6 +63,7 @@ export interface Expense {
   amountBase: number;
   paidBy: string;
   splitAmong: string[];
+  splitMode?: "shares" | "percent" | "exact" | "equal";
   splitShares?: Record<string, number>; // optional: member id → share weight for unequal splits
   category: string;
   date: number;

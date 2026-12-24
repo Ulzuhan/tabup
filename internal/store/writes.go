@@ -216,6 +216,10 @@ func DeleteTrip(ctx context.Context, sqlDB *sql.DB, id string) (bool, error) {
 		}
 		deleted = n > 0
 		_, err = tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key GLOB ?`, prefNamespace+"*."+id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key GLOB ?`, splitPrefix+id+".*")
 		return err
 	})
 	return deleted && err == nil, err
@@ -277,6 +281,7 @@ type ExpenseInput struct {
 	PaidBy        string
 	SplitAmong    []string
 	SplitShares   map[string]float64 // nil: one each
+	SplitMode     string
 	Category      string
 	Date          int64
 	ExchangeRate  *float64
@@ -346,6 +351,9 @@ func AddExpense(ctx context.Context, sqlDB *sql.DB, tripID string, in ExpenseInp
 				return err
 			}
 		}
+		if err := saveSplitMode(ctx, tx, tripID, expenseID, in.SplitMode); err != nil {
+			return err
+		}
 		return touchTrip(ctx, tx, tripID)
 	})
 	if err != nil {
@@ -398,6 +406,9 @@ func UpdateExpense(ctx context.Context, sqlDB *sql.DB, tripID, expenseID string,
 				}
 			}
 		}
+		if err := saveSplitMode(ctx, tx, tripID, expenseID, in.SplitMode); err != nil {
+			return err
+		}
 		return touchTrip(ctx, tx, tripID)
 	})
 	if err != nil {
@@ -408,7 +419,11 @@ func UpdateExpense(ctx context.Context, sqlDB *sql.DB, tripID, expenseID string,
 
 // DeleteExpense is deleteExpense().
 func DeleteExpense(ctx context.Context, q db.Querier, tripID, expenseID string) (bool, error) {
-	return deleteRow(ctx, q, "expenses", tripID, expenseID)
+	removed, err := deleteRow(ctx, q, "expenses", tripID, expenseID)
+	if err == nil && removed {
+		err = saveSplitMode(ctx, q, tripID, expenseID, "")
+	}
+	return removed, err
 }
 
 // DeletePayment is deletePayment().

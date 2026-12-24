@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"io"
 	"mime"
@@ -146,8 +147,31 @@ func (s *Server) getReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	h.Set("Content-Type", "image/jpeg")
-	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	if r.URL.Query().Get("private") == "1" {
+		h.Set("Cache-Control", "private, no-store")
+	} else {
+		h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	}
 	h.Set("Content-Length", strconv.Itoa(len(image)))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(image)
+}
+
+// releaseReceipt runs only after a successful edit/delete while holding the
+// trip write lock. Old clients could duplicate a photo reference, so check
+// the committed rows and keep the file on any doubt or database error.
+func (s *Server) releaseReceipt(ctx context.Context, id string, name *string) {
+	if name == nil || *name == "" {
+		return
+	}
+	var used bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM expenses WHERE trip_id=? AND receipt=? COLLATE NOCASE)`, id, *name).Scan(&used); err != nil {
+		s.logger.Printf("[tabup] receipt reference check: %v", err)
+		return
+	}
+	if !used {
+		if err := s.deps.Receipts.Delete(ctx, id, *name); err != nil {
+			s.logger.Printf("[tabup] receipt cleanup: %v", err)
+		}
+	}
 }

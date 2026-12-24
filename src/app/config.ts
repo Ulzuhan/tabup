@@ -40,6 +40,10 @@ export interface ProfileFields {
 export interface Invite {
   tripName: string;
   memberName: string | null;
+  expiresAt?: number;
+  balance?: number;
+  currency?: string;
+  alreadySeated?: boolean;
 }
 
 export interface PageConfig {

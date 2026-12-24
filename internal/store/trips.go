@@ -161,6 +161,7 @@ type Expense struct {
 	PaidBy        string   `json:"paidBy"`
 	SplitAmong    []string `json:"splitAmong"`
 	SplitShares   Shares   `json:"splitShares,omitempty"`
+	SplitMode     string   `json:"splitMode,omitempty"`
 	Category      string   `json:"category"`
 	Date          int64    `json:"date"`
 	ExchangeRate  *float64 `json:"exchangeRate,omitempty"`
@@ -278,17 +279,23 @@ type splitRow struct {
 }
 
 // buildExpense turns a row and its splits into the API shape. splitShares
-// only appears when the split is actually uneven.
+// appears for uneven splits and explicit weighted methods.
 func buildExpense(e Expense, splits []splitRow) Expense {
 	e.SplitAmong = make([]string, len(splits))
 	uneven := false
+	sum := 0.0
 	for i, s := range splits {
+		sum += s.share
 		e.SplitAmong[i] = s.memberID
 		if s.share != splits[0].share {
 			uneven = true
 		}
 	}
-	if uneven {
+	// Ignore a stale hint after a downgrade or a legacy edit.
+	if !validSplitMode(e.SplitMode, sum, e.Amount) {
+		e.SplitMode = ""
+	}
+	if uneven || e.SplitMode != "" {
 		e.SplitShares = make(Shares, len(splits))
 		for i, s := range splits {
 			e.SplitShares[i] = ShareEntry{s.memberID, s.share}
@@ -300,7 +307,8 @@ func buildExpense(e Expense, splits []splitRow) Expense {
 // expenseColumns are the columns scanExpense reads, in its order.
 const expenseColumns = `"expenses"."id", "expenses"."description", "expenses"."amount", "expenses"."currency",
 	"expenses"."amount_base", "expenses"."paid_by", "expenses"."category", "expenses"."date",
-	"expenses"."exchange_rate", "expenses"."rate_available", "expenses"."note", "expenses"."receipt"`
+	"expenses"."exchange_rate", "expenses"."rate_available", "expenses"."note", "expenses"."receipt",
+	COALESCE((SELECT value FROM app_settings WHERE key = '` + splitPrefix + `' || "expenses"."trip_id" || '.' || "expenses"."id"),'')`
 
 func scanExpense(row interface{ Scan(...any) error }) (Expense, error) {
 	var e Expense
@@ -308,7 +316,7 @@ func scanExpense(row interface{ Scan(...any) error }) (Expense, error) {
 	var available int64
 	var note, receipt sql.NullString
 	if err := row.Scan(&e.ID, &e.Description, &e.Amount, &e.Currency, &e.AmountBase, &e.PaidBy,
-		&e.Category, &e.Date, &rate, &available, &note, &receipt); err != nil {
+		&e.Category, &e.Date, &rate, &available, &note, &receipt, &e.SplitMode); err != nil {
 		return e, err
 	}
 	e.ExchangeRate = floatPtr(rate)
