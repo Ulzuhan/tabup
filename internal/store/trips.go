@@ -153,6 +153,7 @@ func isArrayIndex(k string) bool {
 // Expense is an expense as getTrip() returns it. Mine, By and Comments are
 // attached per reader by GET /api/trips/{id}.
 type Expense struct {
+	FromTripPanel bool     `json:"fromTripPanel,omitempty"`
 	ID            string   `json:"id"`
 	Description   string   `json:"description"`
 	Amount        float64  `json:"amount"`
@@ -313,7 +314,8 @@ func buildExpense(e Expense, splits []splitRow) Expense {
 const expenseColumns = `"expenses"."id", "expenses"."description", "expenses"."amount", "expenses"."currency",
 	"expenses"."amount_base", "expenses"."paid_by", "expenses"."category", "expenses"."date",
 	"expenses"."exchange_rate", "expenses"."rate_available", "expenses"."note", "expenses"."receipt",
-	COALESCE((SELECT value FROM app_settings WHERE key = '` + splitPrefix + `' || "expenses"."trip_id" || '.' || "expenses"."id"),'')`
+	COALESCE((SELECT value FROM app_settings WHERE key = '` + splitPrefix + `' || "expenses"."trip_id" || '.' || "expenses"."id"),''),
+  EXISTS(SELECT 1 FROM app_settings WHERE key = '` + transferItem + `' || "expenses"."trip_id" || '.' || "expenses"."id")`
 
 func scanExpense(row interface{ Scan(...any) error }) (Expense, error) {
 	var e Expense
@@ -321,7 +323,7 @@ func scanExpense(row interface{ Scan(...any) error }) (Expense, error) {
 	var available int64
 	var note, receipt sql.NullString
 	if err := row.Scan(&e.ID, &e.Description, &e.Amount, &e.Currency, &e.AmountBase, &e.PaidBy,
-		&e.Category, &e.Date, &rate, &available, &note, &receipt, &e.SplitMode); err != nil {
+		&e.Category, &e.Date, &rate, &available, &note, &receipt, &e.SplitMode, &e.FromTripPanel); err != nil {
 		return e, err
 	}
 	e.ExchangeRate = floatPtr(rate)

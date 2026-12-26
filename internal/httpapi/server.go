@@ -116,6 +116,9 @@ func (s *Server) routes() {
 	h("/api/account/export", methods{"GET": s.exportAccount})
 
 	// ── Integrations (stub_integrations.go) ────────────────────────────────
+	if s.cfg.TripPanelOrigin != "" && s.cfg.OIDC != nil && len(s.cfg.TripPanelKey) >= 32 {
+		h("/api/trippanel", methods{"OPTIONS": s.tripPanel, "POST": s.tripPanel})
+	}
 	h("/api/rates", methods{"GET": s.rates})
 	h("/api/push", methods{"GET": s.pushStatus, "POST": s.pushSubscribe, "DELETE": s.pushUnsubscribe})
 	h("/api/trips/{id}/receipt", methods{"POST": s.uploadReceipt, "GET": s.getReceipt})

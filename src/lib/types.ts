@@ -54,6 +54,8 @@ export interface Member {
 }
 
 export interface Expense {
+  /** Created from a reviewed TripPanel transfer. Never includes a trip URL. */
+  fromTripPanel?: boolean;
   id: string;
   clientId?: string;
   awaitingRate?: boolean;

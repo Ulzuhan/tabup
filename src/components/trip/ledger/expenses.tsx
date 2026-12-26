@@ -65,6 +65,12 @@ function Details({ x }: { x: Item }) {
             <div className="grow">
               <h2>{x.description}</h2>
               <small>{dateText(lang, x.day, true)}</small>
+              {x.raw.fromTripPanel && (
+                <span className="tp-provenance">
+                  <span aria-hidden="true">tp</span>
+                  {t("tripSource")}
+                </span>
+              )}
             </div>
           </div>
           {editable && (
@@ -451,6 +457,16 @@ export function Expenses({
                 <span className="grow">
                   <b>
                     {x.description}
+                    {x.raw.fromTripPanel && (
+                      <span
+                        className="tp-provenance"
+                        role="img"
+                        aria-label={t("tripSource")}
+                        title={t("tripSource")}
+                      >
+                        <span aria-hidden="true">tp</span>
+                      </span>
+                    )}
                     {x.ticket && (
                       <Paperclip
                         className="clip"

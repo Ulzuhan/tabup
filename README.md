@@ -25,6 +25,9 @@ You can add someone by name and link an account later if they need access.
 
 ---
 
+With the optional [TripPanel integration](docs/TRIPPANEL.md), travellers can review a trip
+expense and send it to an existing group without sharing the booking.
+
 ## Running it
 
 One Go binary serves the API, the pages and the interface; the interface is React, compiled

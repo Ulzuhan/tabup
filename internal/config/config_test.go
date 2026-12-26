@@ -1,6 +1,9 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -87,6 +90,47 @@ func TestOIDC(t *testing.T) {
 	env["TABUP_OIDC_ISSUER"] = "https://auth.example.com/?x=1"
 	if load(t, env).OIDC != nil {
 		t.Fatal("a query is refused")
+	}
+}
+
+func TestTripPanelSecretSources(t *testing.T) {
+	env := map[string]string{
+		"TABUP_OIDC_CLIENT_ID":     "tabup",
+		"TABUP_OIDC_CLIENT_SECRET": "s",
+		"TABUP_OIDC_ISSUER":        "https://auth.example.com",
+		"TABUP_OIDC_REDIRECT_URI":  "https://tabup.example.com/api/auth/callback",
+		"TABUP_TRIPPANEL_ORIGIN":   "https://trips.example.com",
+	}
+	read := func() (Config, error) {
+		return LoadFrom(func(k string) (string, bool) { v, ok := env[k]; return v, ok })
+	}
+	for _, n := range []int{0, 31, 32, 256, 257} {
+		s := strings.Repeat("z", n)
+		env["TABUP_TRIPPANEL_SECRET"] = " " + s + " "
+		c, err := read()
+		if (err == nil) != (n >= 32 && n <= 256) || (err == nil && string(c.TripPanelKey) != s) {
+			t.Fatalf("incorrect key validation at %d bytes", n)
+		}
+	}
+	p := filepath.Join(t.TempDir(), "key")
+	s := strings.Repeat("a", 64)
+	if err := os.WriteFile(p, []byte(s+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env["TABUP_TRIPPANEL_SECRET_FILE"] = p
+	env["TABUP_TRIPPANEL_SECRET"] = s
+	if _, err := read(); err == nil {
+		t.Fatal("ambiguous configuration")
+	}
+	delete(env, "TABUP_TRIPPANEL_SECRET")
+	if c, err := read(); err != nil || string(c.TripPanelKey) != s {
+		t.Fatal("cannot read secret from file")
+	}
+	delete(env, "TABUP_TRIPPANEL_SECRET_FILE")
+	delete(env, "TABUP_TRIPPANEL_ORIGIN")
+	env["TABUP_TRIPPANEL_SECRET"] = s
+	if _, err := read(); err == nil {
+		t.Fatal("missing origin")
 	}
 }
 

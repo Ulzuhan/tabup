@@ -9,6 +9,7 @@
 package config
 
 import (
+	"errors"
 	"math"
 	"net"
 	"net/url"
@@ -46,6 +47,8 @@ type OIDC struct {
 
 // Config is every setting the server reads from its environment.
 type Config struct {
+	TripPanelOrigin string
+	TripPanelKey    []byte `json:"-"`
 	// Addr is HOSTNAME:PORT (defaults 0.0.0.0 and 3457, as in the image).
 	Addr string
 	// Port alone, for the health subcommand.
@@ -139,6 +142,27 @@ func LoadFrom(lookup Lookup) (Config, error) {
 	c.PublicHost = trim("TABUP_PUBLIC_HOST")
 
 	c.OIDC = oidcConfig(env)
+	raw, file, key := trim("TABUP_TRIPPANEL_ORIGIN"), trim("TABUP_TRIPPANEL_SECRET_FILE"), trim("TABUP_TRIPPANEL_SECRET")
+	if raw != "" || file != "" || key != "" {
+		origin := validURL(raw, false)
+		if c.OIDC == nil || origin == "" || origin != Origin(origin) || origin == Origin(c.OIDC.RedirectURI) || origin != strings.TrimRight(raw, "/") {
+			return Config{}, errors.New("TripPanel requires a separate origin and account authentication")
+		}
+		if (file == "") == (key == "") {
+			return Config{}, errors.New("configure exactly one TripPanel secret source")
+		}
+		if file != "" {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				return Config{}, errors.New("cannot read TABUP_TRIPPANEL_SECRET_FILE")
+			}
+			key = strings.TrimSpace(string(b))
+		}
+		if len(key) < 32 || len(key) > 256 {
+			return Config{}, errors.New("invalid TripPanel secret length")
+		}
+		c.TripPanelOrigin, c.TripPanelKey = origin, []byte(key)
+	}
 	c.OIDCTimeout = msOr(env("TABUP_OIDC_TIMEOUT"), 10_000)
 	c.EnrollURL = ExternalURL(env("TABUP_ENROLL_URL"))
 	c.AccountURL = ExternalURL(env("TABUP_ACCOUNT_URL"))

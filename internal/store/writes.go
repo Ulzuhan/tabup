@@ -194,6 +194,11 @@ func DeleteTrip(ctx context.Context, sqlDB *sql.DB, id string) (bool, error) {
 			return err
 		}
 		deleted = n > 0
+		if deleted {
+			if err := forgetTransfer(ctx, tx, id, "*"); err != nil {
+				return err
+			}
+		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key GLOB ?`, prefNamespace+"*."+id)
 		if err != nil {
 			return err
@@ -257,6 +262,7 @@ func UpdateTripMeta(ctx context.Context, q db.Querier, id string, patch TripMeta
 
 // ExpenseInput is AddExpenseInput / UpdateExpenseInput.
 type ExpenseInput struct {
+	Transfer      *TripPanelIntent `json:"-"`
 	Description   string
 	Amount        float64
 	Currency      string
@@ -319,6 +325,11 @@ func AddExpense(ctx context.Context, sqlDB *sql.DB, tripID string, in ExpenseInp
 
 	expenseID := GenerateID()
 	err := db.InTx(ctx, sqlDB, func(tx *sql.Tx) error {
+		if in.Transfer != nil {
+			if err := saveTransfer(ctx, tx, tripID, expenseID, in); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO "expenses"
 			("id", "trip_id", "description", "amount", "currency", "amount_base", "paid_by", "category",
 			 "date", "exchange_rate", "note", "receipt", "client_id", "rate_available", "created_by")
@@ -389,6 +400,12 @@ func UpdateExpense(ctx context.Context, sqlDB *sql.DB, tripID, expenseID string,
 				}
 			}
 		}
+		// The sender can see that TabUp was edited independently. Keep the
+		// original amount in the receipt and never copy edits back to the trip.
+		if _, err := tx.ExecContext(ctx, `UPDATE app_settings SET value=json_set(value,'$.edited',json('true')) WHERE key=?`,
+			transferItem+tripID+"."+expenseID); err != nil {
+			return err
+		}
 		if err := saveSplitMode(ctx, tx, tripID, expenseID, in.SplitMode); err != nil {
 			return err
 		}
@@ -410,6 +427,9 @@ func DeleteExpense(ctx context.Context, sqlDB *sql.DB, tripID, expenseID string)
 		var err error
 		removed, err = deleteRow(ctx, tx, "expenses", tripID, expenseID)
 		if err != nil || !removed {
+			return err
+		}
+		if err := forgetTransfer(ctx, tx, tripID, expenseID); err != nil {
 			return err
 		}
 		return saveSplitMode(ctx, tx, tripID, expenseID, "")
