@@ -11,6 +11,7 @@ export const isLang = (s: unknown): s is Lang =>
   typeof s === "string" && langs.some((l) => l === s);
 type Line = readonly [string, string, string, string];
 export const words = {
+  tripSource: ["Desde TripPanel", "From TripPanel", "Depuis TripPanel", "Aus TripPanel"],
   loading: ["Cargando…", "Loading…", "Chargement…", "Wird geladen …"],
   tryAgain: ["Reintentar", "Retry", "Réessayer", "Erneut versuchen"],
   imageUnavailable: [
