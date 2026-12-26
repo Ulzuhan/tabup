@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-26 — 0.15.0 · Shared expenses from TripPanel
+
+- Review the payer, participants, exchange rate and balance before adding a travel expense to a group. If the group changes, review the split again.
+- A single confirmation saves the expense and receipt together. Opening the receipt again or retrying after a lost connection keeps one expense.
+- See which expenses came from TripPanel and edit them in the group. Booking details, tickets and private notes stay in TripPanel.
+- The integration is optional. Both services must be configured and signed in with the same account. The SQLite schema is unchanged.
+
 ## 2026-12-24 — 0.14.1 · Offline handover
 
 - Restore the offline group copy when a browser opens a page through the
