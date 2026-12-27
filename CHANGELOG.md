@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-27 — 0.15.1 · Application menu
+
+- Use the common application menu and keyboard navigation without interrupting group selection, payments or offline work.
+
 ## 2026-12-26 — 0.15.0 · Shared expenses from TripPanel
 
 - Review the payer, participants, exchange rate and balance before adding a travel expense to a group. If the group changes, review the split again.
