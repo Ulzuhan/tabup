@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-28 — 0.15.2: dependency updates from Renovate
+
+Dependency updates that Renovate merged after CI passed. No change to
+TabUp's own code, database schema, API, sessions or runtime
+configuration. `release/deploy.json` is `auto`.
+
+- Update Node.js to 5f34ae8 (#83)
+- Update menores y parches (#85)
+- Update module golang.org/x/crypto to v0.62.0 (#86)
+- Lock file maintenance (#87)
+
 ## 2026-12-27 — 0.15.1 · Application menu
 
 - Use the common application menu and keyboard navigation without interrupting group selection, payments or offline work.
