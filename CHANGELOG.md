@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-30 — 0.16.0 · Account sessions
+
+- Check the individual Account session before accessing a private group or submitting an expense when the local channel is enabled. Sign in once to replace an older session.
+- A temporary check failure can be retried. Existing group permissions, balances and shared expense history are preserved.
+
 ## 2026-12-28 — 0.15.2: dependency updates from Renovate
 
 Dependency updates that Renovate merged after CI passed. No change to
