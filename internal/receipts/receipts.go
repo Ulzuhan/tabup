@@ -128,14 +128,39 @@ type Stored struct {
 	Sanitised []byte
 }
 
-// Save is storeReceipt(): the upload re-encoded and written under a random
-// name. ErrNotAnImage for anything that does not decode.
+// Prepared holds only the re-encoded JPEG. The original upload cannot be
+// committed or passed to OCR through this type.
+type Prepared struct{ jpeg []byte }
+
+// Prepare does the expensive work before the caller takes the trips lock.
+func (s *Store) Prepare(ctx context.Context, input []byte) (*Prepared, error) {
+	out, err := s.process(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	return &Prepared{jpeg: out}, nil
+}
+
+// Save is the single-step version for callers with an already trusted trip.
 func (s *Store) Save(ctx context.Context, tripID string, input []byte) (*Stored, error) {
 	if !tripIDPattern.MatchString(tripID) {
 		return nil, ErrNotAnImage
 	}
-	output, err := s.process(ctx, input)
+	p, err := s.Prepare(ctx, input)
 	if err != nil {
+		return nil, err
+	}
+	return s.Commit(ctx, tripID, p)
+}
+
+// Commit publishes a complete JPEG only after the caller rechecks access.
+// A partial file is never addressable through the receipt URL. The regular
+// orphan sweep also covers interrupted writes after an abrupt process exit.
+func (s *Store) Commit(ctx context.Context, tripID string, photo *Prepared) (*Stored, error) {
+	if !tripIDPattern.MatchString(tripID) || photo == nil || len(photo.jpeg) == 0 {
+		return nil, ErrNotAnImage
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var name [16]byte
@@ -147,8 +172,22 @@ func (s *Store) Save(ctx context.Context, tripID string, input []byte) (*Stored,
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, filename), output, 0o644); err != nil {
+	path := filepath.Join(dir, filename)
+	tmp := path + ".part"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrWrite, err)
 	}
-	return &Stored{Filename: filename, Sanitised: output}, nil
+	defer os.Remove(tmp)
+	_, writeErr := f.Write(photo.jpeg)
+	if err := f.Close(); err != nil || writeErr != nil {
+		return nil, fmt.Errorf("%w: %v", ErrWrite, errors.Join(writeErr, err))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrWrite, err)
+	}
+	return &Stored{Filename: filename, Sanitised: photo.jpeg}, nil
 }

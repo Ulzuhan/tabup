@@ -13,7 +13,7 @@ func orientation(format string, data []byte) int {
 	var tiff []byte
 	switch format {
 	case "jpeg":
-		tiff = jpegEXIF(data)
+		tiff, _ = jpegHeaders(data)
 	case "png":
 		tiff = pngEXIF(data)
 	case "webp":
@@ -29,15 +29,16 @@ func orientation(format string, data []byte) int {
 
 var exifHeader = []byte("Exif\x00\x00")
 
-// jpegEXIF finds the first APP1 Exif segment before the scan.
-func jpegEXIF(d []byte) []byte {
+// jpegHeaders skips length-delimited segments. APP payloads can contain
+// arbitrary bytes, including a thumbnail with its own frame header.
+func jpegHeaders(d []byte) (exif, progressive []byte) {
 	if len(d) < 4 || d[0] != 0xFF || d[1] != 0xD8 {
-		return nil
+		return exif, progressive
 	}
 	i := 2
 	for i+4 <= len(d) {
 		if d[i] != 0xFF {
-			return nil
+			return exif, progressive
 		}
 		marker := d[i+1]
 		if marker == 0xFF { // fill byte
@@ -49,19 +50,22 @@ func jpegEXIF(d []byte) []byte {
 			continue
 		}
 		if marker == 0xDA || marker == 0xD9 { // start of scan, end of image
-			return nil
+			return exif, progressive
 		}
 		length := int(binary.BigEndian.Uint16(d[i+2:]))
 		if length < 2 || i+2+length > len(d) {
-			return nil
+			return exif, progressive
 		}
 		seg := d[i+4 : i+2+length]
-		if marker == 0xE1 && bytes.HasPrefix(seg, exifHeader) {
-			return seg[len(exifHeader):]
+		if marker == 0xE1 && exif == nil && bytes.HasPrefix(seg, exifHeader) {
+			exif = seg[len(exifHeader):]
+		}
+		if marker == 0xC2 {
+			progressive = seg
 		}
 		i += 2 + length
 	}
-	return nil
+	return exif, progressive
 }
 
 // pngEXIF returns the eXIf chunk.

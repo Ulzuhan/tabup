@@ -2,6 +2,7 @@ package receipts
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"image"
 	"io"
@@ -283,7 +284,7 @@ func bitLength(v int) int {
 }
 
 // encodeJPEG writes img as a baseline JPEG at quality.
-func encodeJPEG(w io.Writer, img *image.RGBA, quality int) error {
+func encodeJPEG(ctx context.Context, w io.Writer, img *image.RGBA, quality int) error {
 	b := img.Bounds()
 	if b.Dx() <= 0 || b.Dy() <= 0 || b.Dx() > 65535 || b.Dy() > 65535 {
 		return errors.New("jpeg: image size out of range")
@@ -300,6 +301,9 @@ func encodeJPEG(w io.Writer, img *image.RGBA, quality int) error {
 	pred := [3]int{}
 	bi := 0
 	for my := 0; my < p.mcuY; my++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		for mx := 0; mx < p.mcuX; mx++ {
 			for c := 0; c < 6; c++ {
 				comp, table := 0, 0
@@ -350,6 +354,11 @@ func encodeJPEG(w io.Writer, img *image.RGBA, quality int) error {
 	e := &bitWriter{w: bw}
 	pred = [3]int{}
 	for i := 0; i < nBlocks; i++ {
+		if i%256 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
 		c := i % 6
 		comp, table := 0, 0
 		if c == 4 {
