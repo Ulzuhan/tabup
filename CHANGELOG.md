@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-30 — 0.16.1 · Receipt uploads
+
+- Reduce peak memory when several people add large photos. TabUp now queues work by image size, so a burst of large uploads may take longer.
+- Keep the original photo in the open editor for retries and check group access again before saving the processed receipt.
+- Keep the database, past receipts, balances and payments compatible with 0.16.0.
+
 ## 2026-12-30 — 0.16.0 · Account sessions
 
 - Check the individual Account session before accessing a private group or submitting an expense when the local channel is enabled. Sign in once to replace an older session.
