@@ -34,6 +34,14 @@ location / {
 
 TabUp es un único binario Go con la interfaz dentro: no hay Node en el servidor. Compílalo (`npm ci && npm run build`, que deja la interfaz en `internal/web/dist`, y después `CGO_ENABLED=0 go build -trimpath -o tabup ./cmd/tabup`) e instálalo en `/usr/local/bin/tabup`. Crea el usuario `tabup`, `/var/lib/tabup` con modo `0700` y `/etc/tabup.env` con modo `0600`. Copia `deploy/tabup.service`, `systemctl daemon-reload` y habilita la unidad.
 
+## Memoria y subidas de recibos
+
+La imagen incluye `GOMEMLIMIT=640MiB` como objetivo de memoria del recolector de Go para un contenedor de 1 GiB. Se puede ajustar por entorno y, con el binario de systemd, en `/etc/tabup.env`. El proceso puede superar el objetivo al descodificar una foto. Dimensiona el límite del contenedor por separado.
+
+TabUp admite hasta cuatro cuerpos de subida en memoria. El descodificador reparte un presupuesto de 256 MiB por orden de espera. Una foto cuyo trabajo estimado supere ese presupuesto se procesa sola. Se rechazan imágenes con lados de más de 65.535 píxeles, más de 256 MiB de píxeles estimados o un coste conjunto estimado superior a 768 MiB. La interfaz admite hasta 10 MiB por foto y la API conserva el límite de 12 MiB.
+
+Al interrumpir una subida, vuelve a enviarla. Sólo se publica el JPEG completo tras comprobar de nuevo el acceso y el estado del grupo. Los ficheros temporales `.part` que deje un cierre brusco los retira el barrido de huérfanos. La reanudación de una subida se hace desde el inicio del archivo.
+
 ## Datos y backups
 
 La base guarda cuentas, viajes, gastos y sesiones; los recibos viven como ficheros bajo `TABUP_DATA_DIR/receipts/`, nunca en la base. Las fotos se re-codifican al subirse, lo que además elimina EXIF y GPS antes de guardarlas.

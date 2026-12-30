@@ -42,6 +42,41 @@ export async function uploadPhoto(id: string, account: string | null, photo: Fil
   return { ticket: receiptFor(id, data.receipt), reading: data.fields as Reading | null };
 }
 
+// Keep the original File for upload and retry, but do not pin a decoded
+// 48 MP bitmap in the expense editor or the zoom viewer for the whole edit.
+async function preview(photo: File): Promise<Blob> {
+  const image = new Image();
+  const src = URL.createObjectURL(photo);
+  try {
+    image.src = src;
+    await image.decode();
+    const { naturalWidth: w, naturalHeight: h } = image;
+    const scale = 1600 / Math.max(w, h);
+    if (scale >= 1) return photo;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    try {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return photo;
+      ctx.imageSmoothingQuality = "high";
+      // drawImage applies the EXIF orientation. The local preview never
+      // replaces the file sent to TabUp or the sanitised server copy.
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      image.removeAttribute("src");
+      const type = photo.type === "image/jpeg" ? "image/jpeg" : "image/png";
+      return await new Promise<Blob>((resolve) =>
+        canvas.toBlob((blob) => resolve(blob ?? photo), type, 0.92),
+      );
+    } finally {
+      canvas.width = canvas.height = 0;
+    }
+  } finally {
+    image.removeAttribute("src");
+    URL.revokeObjectURL(src);
+  }
+}
+
 function Picture({ ticket, full = false }: { ticket: Ticket; full?: boolean }) {
   const [failed, setFailed] = useState(false);
   const { t } = useLocale();
@@ -217,18 +252,10 @@ export function AttachField({
       return;
     }
     setLoading(true);
-    const url = URL.createObjectURL(photo);
     try {
-      const img = new Image();
-      img.src = url;
-      await img.decode();
-      if (n !== counter.current) {
-        URL.revokeObjectURL(url);
-        return;
-      }
-      update({ photo, url });
+      const small = await preview(photo);
+      if (n === counter.current) update({ photo, url: URL.createObjectURL(small) });
     } catch {
-      URL.revokeObjectURL(url);
       if (n === counter.current) fail(t("badFile"));
     } finally {
       if (n === counter.current) setLoading(false);
