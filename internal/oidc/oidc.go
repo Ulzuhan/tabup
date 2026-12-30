@@ -36,6 +36,7 @@ import (
 
 	"github.com/Ulzuhan/tabup/internal/config"
 	"github.com/Ulzuhan/tabup/internal/jsstr"
+	"github.com/Ulzuhan/tabup/internal/sessioncheck"
 )
 
 const (
@@ -316,6 +317,7 @@ func (c *Client) EndSessionURL(ctx context.Context) (string, error) {
 
 // Identity is OidcIdentity: who the provider says signed in.
 type Identity struct {
+	SID string `json:"-"`
 	Sub string
 	// Email is lower-cased.
 	Email string
@@ -379,6 +381,7 @@ func (c *Client) ExchangeCode(ctx context.Context, code, verifier string) (Ident
 	if name, ok := claims["name"].(string); ok {
 		id.Name = &name
 	}
+	id.SID = sessioncheck.SessionID(accessToken, id.Sub, c.cfg.ClientID)
 	return id, nil
 }
 

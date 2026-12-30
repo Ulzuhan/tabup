@@ -19,6 +19,7 @@ import (
 
 // GET /api/trips/{id}/comment?expenseId=
 func (s *Server) listComments(w http.ResponseWriter, r *http.Request) {
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(false)()
 	id := r.PathValue("id")
 	authz, ok := s.authorizeTrip(w, r, id, NeedRead)
@@ -38,6 +39,7 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request) {
 // needs no permission beyond being in the trip.
 func (s *Server) addComment(w http.ResponseWriter, r *http.Request) {
 	tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -103,6 +105,7 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request) {
 // DELETE /api/trips/{id}/comment
 func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request) {
 	tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	id := r.PathValue("id")
 	authz, ok := s.authorizeOpenTrip(w, r, id, NeedWrite)
@@ -139,6 +142,7 @@ func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/trips/{id}/claim
 func (s *Server) claimCandidates(w http.ResponseWriter, r *http.Request) {
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(false)()
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -166,6 +170,7 @@ func (s *Server) claimCandidates(w http.ResponseWriter, r *http.Request) {
 // {create: true, name?} to join as oneself.
 func (s *Server) claimMember(w http.ResponseWriter, r *http.Request) {
 	tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -238,6 +243,7 @@ func (s *Server) claimMember(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/trips/{id}/activity: what has happened, newest first.
 func (s *Server) tripActivity(w http.ResponseWriter, r *http.Request) {
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(false)()
 	id := r.PathValue("id")
 	if _, ok := s.authorizeTrip(w, r, id, NeedRead); !ok {
@@ -255,6 +261,7 @@ func (s *Server) tripActivity(w http.ResponseWriter, r *http.Request) {
 // paid.
 func (s *Server) tripPayTo(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(false)()
 	id := r.PathValue("id")
 	if _, ok := s.authorizeTrip(w, r, id, NeedRead); !ok {
@@ -281,6 +288,7 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 	if named {
 		tripBufferBody(r)
 	}
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	id := r.PathValue("id")
 	authz, ok := s.authorizeOpenTrip(w, r, id, NeedOwn)
@@ -329,6 +337,7 @@ func tripInviteToken(v any) string {
 // POST /api/join: redeems an invitation for whoever is signed in.
 func (s *Server) joinTrip(w http.ResponseWriter, r *http.Request) {
 	tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	user, ok := s.currentUser(w, r)
 	if !ok {

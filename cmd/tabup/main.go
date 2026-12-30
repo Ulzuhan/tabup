@@ -29,6 +29,7 @@ import (
 	"github.com/Ulzuhan/tabup/internal/httpapi"
 	"github.com/Ulzuhan/tabup/internal/jsstr"
 	"github.com/Ulzuhan/tabup/internal/operator"
+	"github.com/Ulzuhan/tabup/internal/sessioncheck"
 )
 
 func main() {
@@ -83,7 +84,13 @@ func serve() error {
 	}
 
 	logger := log.New(os.Stderr, "", 0)
+	checks, err := sessioncheck.FromEnv("TABUP")
+	if err != nil || (checks != nil && !cfg.OIDCConfigured()) {
+		sqlDB.Close()
+		return sessioncheck.ErrUnavailable
+	}
 	accounts := auth.New(sqlDB, auth.Options{
+		SessionCheck:   checks,
 		SessionTTL:     cfg.SessionTTL,
 		SecureCookies:  cfg.Production,
 		Registration:   cfg.Registration,

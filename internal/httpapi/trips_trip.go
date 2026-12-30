@@ -78,6 +78,9 @@ func (s *Server) tripMembers(ctx context.Context, id string) ([]store.Member, er
 // written nothing), record it and answer save_failed.
 func (s *Server) tripCaught(w http.ResponseWriter, r *http.Request, context string, fn func() error) {
 	if err := fn(); err != nil {
+		if unavailableSession(w, err) {
+			return
+		}
 		s.logError(r, context, err)
 		fail(w, apierr.SaveFailed, http.StatusInternalServerError)
 	}
@@ -86,6 +89,7 @@ func (s *Server) tripCaught(w http.ResponseWriter, r *http.Request, context stri
 // ─── GET /api/trips ───────────────────────────────────────────────────
 
 func (s *Server) listTrips(w http.ResponseWriter, r *http.Request) {
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(false)()
 	s.tripCaught(w, r, "GET /api/trips", func() error {
 		// Only ever the caller's own trips.
@@ -118,6 +122,7 @@ type tripCreated struct {
 
 func (s *Server) createTrip(w http.ResponseWriter, r *http.Request) {
 	tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	s.tripCaught(w, r, "POST /api/trips", func() error {
@@ -255,6 +260,7 @@ type tripView struct {
 
 // GET — the trip with balances and the minimal set of settlements.
 func (s *Server) getTrip(w http.ResponseWriter, r *http.Request) {
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(false)()
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -395,6 +401,7 @@ func (s *Server) deleteTrip(w http.ResponseWriter, r *http.Request) {
 		fail(w, apierr.CrossOrigin, http.StatusForbidden)
 		return
 	}
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	id := r.PathValue("id")
 	if _, ok := s.authorizeOpenTrip(w, r, id, NeedOwn); !ok {
@@ -422,6 +429,7 @@ var tripOwnerOnlyKeys = []string{"addByEmail", "addMembers", "removeMembers", "t
 // alias.
 func (s *Server) updateTrip(w http.ResponseWriter, r *http.Request) {
 	tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	id := r.PathValue("id")

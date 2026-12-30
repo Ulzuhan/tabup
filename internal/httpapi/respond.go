@@ -12,6 +12,7 @@ import (
 
 	"github.com/Ulzuhan/tabup/internal/apierr"
 	"github.com/Ulzuhan/tabup/internal/jsstr"
+	"github.com/Ulzuhan/tabup/internal/sessioncheck"
 )
 
 // writeJSON is NextResponse.json(v, {status}): `content-type:
@@ -97,7 +98,24 @@ func marshalNoEscape(v any) ([]byte, error) {
 // route handler: an empty 500. The cause goes to stderr only, as it did in
 // Node (uncaught errors never reached error_log). Handlers that catch and
 // record on purpose (logError + fail("save_failed", 500)) do that themselves.
+func unavailableSession(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, sessioncheck.ErrUnavailable) {
+		return false
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Retry-After", "2")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	return true
+}
+
 func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, sessioncheck.ErrUnavailable) && (r.Method == http.MethodGet || r.Method == http.MethodHead) && !strings.HasPrefix(r.URL.Path, "/api/") {
+		sessioncheck.RetryPage(w, r, "TabUp")
+		return
+	}
+	if unavailableSession(w, err) {
+		return
+	}
 	s.logger.Printf("[tabup] %s %s: %v", r.Method, r.URL.Path, err)
 	w.WriteHeader(http.StatusInternalServerError)
 }

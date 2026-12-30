@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Ulzuhan/tabup/internal/config"
+	"github.com/Ulzuhan/tabup/internal/sessioncheck"
 )
 
 // SessionCookie is the cookie name, shared with the Node server.
@@ -22,6 +23,7 @@ const SessionCookie = "tabup_session"
 
 // Options are the settings auth reads from the configuration.
 type Options struct {
+	SessionCheck *sessioncheck.Client
 	// SessionTTL is how long a session lives (config.SessionTTL).
 	SessionTTL time.Duration
 	// SecureCookies marks the session cookie Secure (NODE_ENV=production).

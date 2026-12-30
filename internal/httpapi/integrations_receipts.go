@@ -102,6 +102,7 @@ func (s *Server) uploadReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The group or browser account can change while an upload is in flight.
+	r = s.auth.BeforeTripLock(r)
 	unlock := s.lockTrips(false)
 	current, ok := s.authorizeOpenTrip(w, r, id, NeedWrite)
 	if !ok {

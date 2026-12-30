@@ -927,3 +927,15 @@ scripts/                the HTTP suites and their launchers
 
 `internal/httpapi/authorize.go` exists so that adding an endpoint without an access check is
 a visible omission rather than an easy accident. More in [docs/GO-PORT.md](docs/GO-PORT.md).
+
+## Optional checks with KaiCorp Account
+
+Set `TABUP_ACCOUNT_SESSION_SOCKET` to the absolute path of this
+tool's private `check.sock`. Configure OIDC with the registered client UUID
+and mount only the `tabup` channel directory read-only. Leave this
+variable unset on standalone installations.
+
+The first activation requires signing in again with Account. Subsequent
+private requests check the exact provider session. If Account is temporarily
+unavailable, retry later. Revocation does not erase previously downloaded
+data or cancel work already authorized.

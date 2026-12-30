@@ -50,6 +50,7 @@ func tripCSVFilename(tripName string) string {
 // column per person, payments, balances, who pays whom.
 func (s *Server) exportTrip(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(false)()
 	id := r.PathValue("id")
 	if _, ok := s.authorizeTrip(w, r, id, NeedRead); !ok {
@@ -210,6 +211,7 @@ type accountExport struct {
 // can open, whole, and your recurring costs. Not the receipt photos.
 func (s *Server) exportAccount(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(false)()
 	ctx := r.Context()
 	user, ok := s.currentUser(w, r)
