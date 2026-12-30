@@ -183,6 +183,18 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	identity, err := s.identity.oidc.ExchangeCode(ctx, code, jsStringOrEmpty(stored["verifier"]))
+	if err == nil {
+		ok, checkErr := s.auth.AuthorizeOIDC(ctx, identity.Sub, identity.SID)
+		if checkErr != nil {
+			w.Header().Add("Set-Cookie", clearOIDCCookie)
+			s.internalError(w, r, checkErr)
+			return
+		}
+		if !ok {
+			fail()
+			return
+		}
+	}
 	var user *auth.User
 	if err == nil {
 		user, err = s.auth.LinkOrCreateFromIdentity(ctx, auth.Identity{
@@ -193,7 +205,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		// The response's own cookie first, then the session cookie: the order
 		// in which Next merged `cookies()` into the response.
 		w.Header().Add("Set-Cookie", clearOIDCCookie)
-		if err = s.auth.CreateSession(ctx, w, user.ID); err != nil {
+		if err = s.auth.CreateOIDCSession(ctx, w, user.ID, identity.SID); err != nil {
 			s.logger.Printf("[oidc callback] %v", err)
 			s.redirectRelative(w, r, http.StatusFound, "/?error=signin")
 			return

@@ -213,6 +213,7 @@ func (s *Server) loadTripForWrite(w http.ResponseWriter, r *http.Request, id str
 
 func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 	raw := tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -352,6 +353,7 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) updateExpense(w http.ResponseWriter, r *http.Request) {
 	raw := tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -572,6 +574,7 @@ func (s *Server) updateExpense(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteExpense(w http.ResponseWriter, r *http.Request) {
 	tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -641,6 +644,7 @@ func (s *Server) deleteExpense(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) addPayment(w http.ResponseWriter, r *http.Request) {
 	tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -773,6 +777,7 @@ func tripMemberName(trip *store.Trip, id string) string {
 
 func (s *Server) deletePayment(w http.ResponseWriter, r *http.Request) {
 	tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	ctx := r.Context()
 	id := r.PathValue("id")
