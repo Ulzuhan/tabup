@@ -83,7 +83,19 @@ el `HEALTHCHECK` y las sondas del CD.
 
 ## Release automática semanal
 
-Los lunes a las 14:17 UTC, `release-auto.yml` mira qué ha entrado en `main` desde
+El primer intento programado indica en el resumen la demora aproximada
+respecto al lunes a las 14:17 UTC. Antes de repetir una ejecución compara
+la hora de creación del evento con la hora de inicio del trabajo.
+
+Solo `release` puede abrir una PR. Con una política `manual` válida y un
+motivo en `release/deploy.json`, un cambio de imagen devuelve `manual` y
+explica la revisión pendiente. `skip` indica por qué se omite la entrega.
+Ninguno de estos resultados solicita un token de escritura. Un ensayo
+explícito comprueba el acceso de lectura. Una política inválida o un
+control fallido siguen dando error. Antes de etiquetar se comprueba la
+política del commit de la versión y de la punta de `main` descargada.
+
+`release-auto.yml` mira qué ha entrado en `main` desde
 el último tag. Hay release si se cumple todo esto:
 
 - cada commit es una actualización que Renovate mergeó solo tras el CI

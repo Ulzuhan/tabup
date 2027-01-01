@@ -109,6 +109,14 @@ class FakeAPI:
 
 PKG = '{\n  "name": "tabup",\n  "version": "%s"\n}\n'
 AUTO = '{"deploy": "auto"}'
+MANUAL = '{"deploy": "manual", "reason": "Verify image return"}'
+
+
+def release_tree(root):
+    (root / "release").mkdir()
+    (root / "release/deploy.json").write_text(AUTO)
+    for name in release.RELEASE_FILES:
+        shutil.copy(ROOT / name, root / name)
 
 
 def version_file(version):
@@ -270,10 +278,51 @@ class DecideTests(Scenario):
                 self.assertEqual(decision["result"], "red")
                 self.assertIn(files[0], decision["red"][0])
 
-    def test_a_manual_deploy_policy_is_red(self):
-        self.git.contents[(self.tagged, "release/deploy.json")] = '{"deploy": "manual", "reason": "x"}'
-        self.renovate(28)
-        self.assertIn("release/deploy.json no dice auto", self.decide()["red"])
+    def test_a_planned_manual_release_does_not_fail_or_choose_a_version(self):
+        self.git.contents[(self.tagged, "release/deploy.json")] = MANUAL
+        self.renovate(28, ["Dockerfile"])
+        decision = self.decide()
+        self.assertEqual(decision["result"], "manual")
+        self.assertEqual(decision["red"], [])
+        self.assertNotIn("version", decision)
+        self.assertIn("Verify image return", release.summary(decision, False))
+        self.assertIn("publicación manual", release.summary(decision, True))
+
+    def test_manual_policy_alone_does_not_request_work(self):
+        self.git.contents[(self.tagged, "release/deploy.json")] = MANUAL
+        self.assertEqual(self.decide()["result"], "skip")
+        self.renovate(28, [".github/workflows/ci.yml"])
+        self.assertEqual(self.decide()["result"], "skip")
+
+    def test_manual_policy_does_not_hide_a_failure(self):
+        for cause in ("CI", "stuck", "persistence", "untagged"):
+            with self.subTest(cause=cause):
+                self.setUp()
+                self.git.contents[(self.tagged, "release/deploy.json")] = MANUAL
+                commit = self.renovate(28, ["Dockerfile"])
+                if cause == "CI":
+                    self.api.ci[commit] = ["failure"]
+                elif cause == "stuck":
+                    self.api.open = [{"number": 27, "labels": [{"name": release.LABEL}]}]
+                elif cause == "persistence":
+                    self.renovate(29, [inside(release.PERSISTENCE[0])])
+                else:
+                    self.git.commit([release.VERSION_FILE], **version_file("0.9.2"))
+                decision = self.decide()
+                self.assertEqual(decision["result"], "red")
+                self.assertTrue(decision["red"])
+                self.assertNotIn("version", decision)
+
+    def test_malformed_policy_fails_closed(self):
+        for policy in ("{", "null", "{}", "[]", '{"deploy":"ask"}', '{"deploy":"manual"}',
+                       '{"deploy":"manual","reason":"  "}', '{"deploy":"manual","reason":1}',
+                       '{"deploy":"manual","deploy":"auto"}', '{"deploy":"auto","typo":true}',
+                       json.dumps({"deploy": "manual", "reason": "x" * 301})):
+            with self.subTest(policy=policy):
+                self.setUp()
+                self.git.contents[(self.tagged, "release/deploy.json")] = policy
+                self.renovate(28)
+                self.assertEqual(self.decide()["result"], "red")
 
     def test_an_open_release_pull_request_is_red(self):
         self.renovate(28)
@@ -330,6 +379,20 @@ class CheckTagTests(Scenario):
         self.api.merged(commit, 32, author, merger, f"Preparar v{version}", labels)
         return commit
 
+    def test_tag_requires_automatic_policy_at_the_release_and_on_main(self):
+        for revision in ("commit", "main"):
+            with self.subTest(revision=revision):
+                self.setUp()
+                self.renovate(28)
+                commit = self.release_commit()
+                if revision == "commit":
+                    self.git.contents[(commit, "release/deploy.json")] = MANUAL
+                    self.git.commit(["release/deploy.json"], release__deploy_json=AUTO)
+                else:
+                    self.git.commit(["release/deploy.json"], release__deploy_json=MANUAL)
+                with self.assertRaisesRegex(release.Refused, "manual release"):
+                    release.check_tag(self.git, self.api, commit)
+
     def test_the_merged_release_pull_request_is_tagged(self):
         self.renovate(28)
         commit = self.release_commit()
@@ -376,8 +439,7 @@ class FilesTests(unittest.TestCase):
     def test_prepare_touches_only_the_version_of_the_real_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in release.RELEASE_FILES:
-                shutil.copy(ROOT / name, root / name)
+            release_tree(root)
             log_before = (root / "CHANGELOG.md").read_text()
             newest = next(line for line in log_before.splitlines()
                           if line.startswith("## ") and line != "## [Unreleased]")
@@ -424,6 +486,21 @@ class FilesTests(unittest.TestCase):
 
 
 class OpenPullRequestTests(unittest.TestCase):
+    def test_rejected_decisions_and_changed_policy_never_write(self):
+        for outcome in ("manual", "skip", "red", "release"):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                release_tree(root)
+                if outcome == "release":
+                    (root / "release/deploy.json").write_text(MANUAL)
+                decision = {"result": outcome, "version": "0.9.2", "head": "a" * 40}
+                before = {n: (root / n).read_bytes() for n in release.RELEASE_FILES}
+                with self.assertRaises(release.Refused):
+                    release.prepare(root, decision, "2026-12-28")
+                self.assertEqual(before, {n: (root / n).read_bytes() for n in before})
+                with self.assertRaises(release.Refused):
+                    release.open_pr(root, decision, lambda *args: self.fail("unexpected API call"))
+
     def test_branch_commit_pull_request_label_and_auto_merge_in_that_order(self):
         calls = []
 
@@ -436,7 +513,10 @@ class OpenPullRequestTests(unittest.TestCase):
             return {"data": {}}
         decision = {"version": "0.9.2", "head": "a" * 40, "last_tag": "v0.9.1",
                     "pulls": [{"number": 28, "title": "Update dependency x to v1.2.3"}]}
-        number, _ = release.open_pr(ROOT, decision, api)
+        decision["result"] = "release"
+        with tempfile.TemporaryDirectory() as tmp:
+            release_tree(Path(tmp))
+            number, _ = release.open_pr(Path(tmp), decision, api)
         self.assertEqual(number, 32)
         self.assertEqual([c[1] for c in calls], [f"repos/{REPO}/git/refs", "graphql", f"repos/{REPO}/pulls",
                                                  f"repos/{REPO}/issues/32/labels", "graphql"])
