@@ -4,7 +4,7 @@ name: Release automática
 #
 #   Monday 14:17 UTC    prepare: if everything merged since the last tag is a Renovate automerge
 #   (or a manual run)   or only touches files outside the image (renovate.json, this release),
-#                       and CI on main is green, the kaicorp-release App opens "Preparar vX.Y.Z"
+#                       and policy allows it with green CI, the App opens "Preparar vX.Y.Z"
 #                       (version and CHANGELOG only) with auto-merge. A manual run is a dry run
 #                       unless told otherwise: it decides and tries the App token, nothing else.
 #   CI green on main    tag: when that commit is the merged release pull request, the App pushes
@@ -52,6 +52,32 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Weekly run time (UTC)
+        if: github.event_name == 'schedule' && github.run_attempt == 1
+        run: |
+          python3 - >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          from datetime import datetime, timedelta, timezone
+
+          now = datetime.now(timezone.utc)
+          monday = now - timedelta(days=now.weekday())
+          expected = monday.replace(hour=14, minute=17, second=0, microsecond=0)
+          if expected > now:
+              expected -= timedelta(weeks=1)
+          minutes = int((now - expected).total_seconds() // 60)
+          print(f"Programación · {expected:%F %H:%M} UTC · Inicio del paso · {now:%F %H:%M} UTC")
+          print(f"\nDemora aproximada desde el último horario semanal · {minutes} min\n")
+          PY
+
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          args=(--out "$RUNNER_TEMP/decision.json")
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          python3 scripts/release-auto.py decide "${args[@]}"
+
       - name: App token
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -60,8 +86,10 @@ jobs:
           private-key: ${{ secrets.KAICORP_RELEASE_PRIVATE_KEY }}
           permission-contents: ${{ env.DRY_RUN == 'true' && 'read' || 'write' }}
           permission-pull-requests: ${{ env.DRY_RUN == 'true' && 'read' || 'write' }}
+        if: steps.decide.outputs.result == 'release' || env.DRY_RUN == 'true'
 
       - name: The token reaches this repository only
+        if: steps.decide.outputs.result == 'release' || env.DRY_RUN == 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           SLUG: ${{ steps.app.outputs.app-slug }}
@@ -73,16 +101,6 @@ jobs:
             echo "El token llega a más que $GITHUB_REPOSITORY" >&2
             exit 1
           fi
-
-      - name: Decide
-        id: decide
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          args=(--out "$RUNNER_TEMP/decision.json")
-          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
-          python3 scripts/release-auto.py decide "${args[@]}"
 
       - name: Open the release pull request
         if: steps.decide.outputs.result == 'release' && env.DRY_RUN != 'true'
