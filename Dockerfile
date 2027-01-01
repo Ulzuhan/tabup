@@ -1,6 +1,6 @@
 # The interface is built with Node; only the Go binary reaches the runtime.
 
-FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS assets
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS assets
 WORKDIR /app
 COPY package*.json ./
 # Vite, Tailwind and TypeScript are dev dependencies, so the full install. Without
@@ -38,6 +38,9 @@ FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c60
 # TZ is explicit because the day an expense is filed under follows the process time
 # zone; the Node image ran in UTC without saying so.
 ENV NODE_ENV=production TZ=UTC HOSTNAME=0.0.0.0 PORT=3457 TABUP_DB=/data/tabup.db TABUP_DATA_DIR=/data
+# Soft GC target for large receipt bursts. Operators can override it with
+# the container environment. The host still enforces its own memory limit.
+ENV GOMEMLIMIT=640MiB
 # The Alpine layer's security fixes on every build (measured by the weekly Trivy), and
 # CA certificates for the identity provider and the exchange-rate API.
 #

@@ -36,6 +36,8 @@ type integrationsState struct {
 	push *push.Service
 	// receipts stores, serves and reads photos.
 	receipts *receipts.Store
+	// Limit compressed uploads in memory, including those waiting for the decoder.
+	uploadSlots chan struct{}
 }
 
 // initIntegrations runs once in New, before any route is served.
@@ -48,6 +50,7 @@ func (s *Server) initIntegrations() error {
 	} else {
 		s.integrations.push = push.New(s.db, push.Options{Subject: s.cfg.PushSubject, Logger: s.logger})
 	}
+	s.integrations.uploadSlots = make(chan struct{}, 4)
 	s.integrations.receipts = receipts.New(receipts.Options{
 		Dir:        s.cfg.ReceiptsDir,
 		OllamaURL:  s.cfg.OllamaURL,

@@ -10,8 +10,8 @@ files (PERSISTENCE), release/deploy.json says auto, CI is green on the head of m
 release pull request is open. Any other pull request, also a Renovate one merged by hand, counts
 as human: whoever merged it decides the release. The version is always the next patch.
 
-Three outcomes: "release"; "skip", which is normal (the job stays green and says why); and "red",
-which needs a person (the job fails, so GitHub notifies).
+A normal run prepares a release, skips unchanged images, or reports a planned manual release.
+A red result still fails the job and triggers GitHub notifications.
 
 `prepare` bumps the version (VERSION_FILE, and package-lock.json beside package.json) and adds the
 CHANGELOG entry in the work tree.
@@ -256,6 +256,38 @@ def ci_state(api, commit):
     return "success" if run.get("conclusion") == "success" else "failure"
 
 
+def manual_reason(text):
+    """An empty reason means automatic. Invalid or ambiguous policies must never publish."""
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise Refused("duplicate key in release/deploy.json")
+        return dict(pairs)
+
+    try:
+        data = json.loads(text, object_pairs_hook=unique)
+    except ValueError as error:
+        raise Refused("invalid release/deploy.json") from error
+    if data == {"deploy": "auto"}:
+        return ""
+    if isinstance(data, dict) and set(data) == {"deploy", "reason"} and data["deploy"] == "manual":
+        reason = data["reason"]
+        if isinstance(reason, str) and reason.strip() and len(reason) <= 300:
+            return " ".join(reason.split())
+    raise Refused("release/deploy.json must specify auto or manual with a reason")
+
+
+def require_automatic(root, decision):
+    if (decision.get("result") != "release" or decision.get("manual")
+            or decision.get("red") or decision.get("skip")):
+        raise Refused("the decision is not a release")
+    try:
+        policy = (root / "release/deploy.json").read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        raise Refused("cannot read release/deploy.json") from error
+    if manual_reason(policy):
+        raise Refused("manual release required")
+
+
 def decide(git, api, *, wait_s=CI_WAIT_S, poll_s=CI_POLL_S, sleep=time.sleep, clock=time.monotonic):
     head = git.head()
     red, skip = [], []
@@ -266,6 +298,12 @@ def decide(git, api, *, wait_s=CI_WAIT_S, poll_s=CI_POLL_S, sleep=time.sleep, cl
         red.append("no hay ningún tag vX.Y.Z en main")
         return finish(decision)
     decision.update(last_tag=tag, last_commit=tag_commit)
+
+    try:
+        reason = manual_reason(git.show(head, "release/deploy.json"))
+    except Refused as error:
+        red.append(str(error))
+        return finish(decision)
 
     prepared = read_version(git, head)
     if prepared != tag[1:]:
@@ -281,14 +319,15 @@ def decide(git, api, *, wait_s=CI_WAIT_S, poll_s=CI_POLL_S, sleep=time.sleep, cl
         skip.append(f"desde {tag} hay commits que no son automerges de Renovate: " + ", ".join(others))
 
     files = git.changed(tag_commit, head)
-    if all(same_image(f) for f in files):
+    unchanged = all(same_image(f) for f in files)
+    if unchanged:
         skip.append("solo cambian .github/ o ficheros que no llegan a la imagen (pruebas, documentación,"
                     " renovate.json, la release automática): la imagen sería la misma")
     touched = guarded(files)
     if touched:
         red.append("cambian ficheros que exigen una release a mano: " + ", ".join(touched))
-    if json.loads(git.show(head, "release/deploy.json")).get("deploy") != "auto":
-        red.append("release/deploy.json no dice auto")
+    if reason and not unchanged:
+        decision["manual"] = reason
 
     stuck = [p for p in api(f"repos/{REPO}/pulls?state=open&base={BRANCH}&per_page=100") or []
              if LABEL in [label.get("name") for label in p.get("labels", [])]]
@@ -307,13 +346,18 @@ def decide(git, api, *, wait_s=CI_WAIT_S, poll_s=CI_POLL_S, sleep=time.sleep, cl
         red.append(f"el CI de main está en rojo en {head[:7]}")
     decision["ci"] = state
 
-    if not red and not skip:
+    if not red and not skip and not reason:
         decision["version"] = next_patch(tag)
     return finish(decision)
 
 
 def finish(decision):
-    decision["result"] = "red" if decision["red"] else "skip" if decision["skip"] else "release"
+    if decision["red"]:
+        decision["result"] = "red"
+    elif decision.get("manual"):
+        decision["result"] = "manual"
+    else:
+        decision["result"] = "skip" if decision["skip"] else "release"
     return decision
 
 
@@ -327,6 +371,9 @@ def check_tag(git, api, commit):
     wanted = match.group(1)
     if not git.is_ancestor(commit, git.head()):
         raise Refused("the release commit is not on main")
+    for revision in dict.fromkeys((commit, git.head())):
+        if manual_reason(git.show(revision, "release/deploy.json")):
+            raise Refused("manual release required")
     pull = merged_pull(api, commit)
     if (pull is None or login(pull.get("user")) != APP or login(pull.get("merged_by")) != APP
             or LABEL not in [label.get("name") for label in pull.get("labels", [])]
@@ -393,8 +440,7 @@ def add_changelog(path, entry):
 
 
 def prepare(root, decision, day):
-    if decision.get("result") != "release":
-        raise Refused("the decision is not a release")
+    require_automatic(root, decision)
     wanted = decision["version"]
     if VERSION_FILE == "VERSION":
         path = root / "VERSION"
@@ -451,6 +497,7 @@ Para parar esta release, cierra el PR.
 
 
 def open_pr(root, decision, api=gh_api):
+    require_automatic(root, decision)
     wanted, head = decision["version"], decision["head"]
     branch = f"release/v{wanted}"
     api(f"repos/{REPO}/git/refs", "POST", {"ref": "refs/heads/" + branch, "sha": head})
@@ -486,7 +533,8 @@ def open_pr(root, decision, api=gh_api):
 # ------------------------------------------------------------------ reporting
 
 def summary(decision, dry_run):
-    names = {"release": "release", "skip": "sin release", "red": "rojo: hay que mirarlo"}
+    names = {"release": "release", "skip": "sin release", "manual": "publicación manual pendiente",
+             "red": "rojo: hay que mirarlo"}
     lines = ["## Release automática" + (" (ensayo)" if dry_run else ""), "",
              f"**Resultado:** {names[decision['result']]}", ""]
     if decision.get("last_tag"):
@@ -494,6 +542,9 @@ def summary(decision, dry_run):
     lines.append(f"- Cabeza de main: `{decision['head'][:7]}`, CI: {decision.get('ci', 'sin mirar')}")
     if decision.get("version"):
         lines.append(f"- Versión siguiente: {decision['version']}")
+    if decision.get("manual"):
+        lines.append("- Revisión requerida por `release/deploy.json`. Se omiten la PR y la etiqueta automáticas.")
+        lines.append("- " + decision["manual"])
     for reason in decision["red"]:
         lines.append("- Rojo: " + reason)
     for reason in decision["skip"]:

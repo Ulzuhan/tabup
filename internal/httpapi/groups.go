@@ -9,6 +9,7 @@ import (
 )
 
 func (s *Server) groups(w http.ResponseWriter, r *http.Request) {
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(false)()
 	s.tripCaught(w, r, "GET /api/groups", func() error {
 		user, ok := s.currentUser(w, r)
@@ -91,6 +92,7 @@ func setPreferences(p *store.GroupPreferences, body Body) bool {
 
 func (s *Server) groupPreferences(w http.ResponseWriter, r *http.Request) {
 	tripBufferBody(r)
+	r = s.auth.BeforeTripLock(r)
 	defer s.lockTrips(true)()
 	s.tripCaught(w, r, "PATCH /api/trips/[id]/preferences", func() error {
 		id := r.PathValue("id")

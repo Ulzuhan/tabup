@@ -89,51 +89,79 @@ func (s *Server) uploadReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, receipts.MaxUploadBytes+receiptUploadSlack)
-	photo, err := readReceiptPhoto(r)
-	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.Is(err, errPhotoTooLarge) || errors.As(err, &tooBig) {
-			fail(w, apierr.PhotoTooLarge, http.StatusRequestEntityTooLarge)
-			return
-		}
-		fail(w, apierr.NotAnImage, http.StatusBadRequest)
+	stored := s.storeReceipt(w, r, id, authz.User.ID)
+	if stored == nil {
 		return
 	}
-
-	// The group or browser account can change while an upload is in flight.
-	unlock := s.lockTrips(false)
-	current, ok := s.authorizeOpenTrip(w, r, id, NeedWrite)
-	if !ok {
-		unlock()
-		return
-	}
-	if current.User.ID != authz.User.ID {
-		unlock()
-		fail(w, apierr.SigninRequired, 401)
-		return
-	}
-	stored, err := s.integrations.receipts.Save(r.Context(), id, photo)
-	unlock()
-	switch {
-	case errors.Is(err, receipts.ErrNotAnImage):
-		fail(w, apierr.NotAnImage, http.StatusBadRequest)
-		return
-	case errors.Is(err, receipts.ErrWrite):
-		s.logger.Printf("[tabup] %s %s: %v", r.Method, r.URL.Path, err)
-		fail(w, apierr.NotAnImage, http.StatusBadRequest)
-		return
-	case err != nil:
-		s.internalError(w, r, err)
-		return
-	}
-
 	// The model gets the stripped copy, never the upload.
 	var fields *receipts.Reading
 	if r.URL.Query().Get("scan") != "false" {
 		fields = s.integrations.receipts.ReadFields(r.Context(), stored.Sanitised)
 	}
 	writeJSON(w, http.StatusOK, receiptUploadBody{Receipt: stored.Filename, Bytes: len(stored.Sanitised), Fields: fields})
+}
+
+// storeReceipt releases the upload slot before any external OCR request.
+func (s *Server) storeReceipt(w http.ResponseWriter, r *http.Request, id, userID string) *receipts.Stored {
+	select {
+	case s.integrations.uploadSlots <- struct{}{}:
+		defer func() { <-s.integrations.uploadSlots }()
+	case <-r.Context().Done():
+		return nil
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, receipts.MaxUploadBytes+receiptUploadSlack)
+	photo, err := readReceiptPhoto(r)
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.Is(err, errPhotoTooLarge) || errors.As(err, &tooBig) {
+			fail(w, apierr.PhotoTooLarge, http.StatusRequestEntityTooLarge)
+			return nil
+		}
+		fail(w, apierr.NotAnImage, http.StatusBadRequest)
+		return nil
+	}
+
+	// Do not block changes to any group while waiting, decoding or resizing.
+	prepared, err := s.integrations.receipts.Prepare(r.Context(), photo)
+	if r.Context().Err() != nil {
+		return nil
+	}
+
+	// Revalidate after processing and immediately before publishing. A logout,
+	// revocation or group closure during processing must leave no file.
+	r = s.auth.BeforeTripLock(r)
+	unlock := s.lockTrips(false)
+	defer unlock()
+	current, ok := s.authorizeOpenTrip(w, r, id, NeedWrite)
+	if !ok {
+		return nil
+	}
+	if current.User.ID != userID {
+		fail(w, apierr.SigninRequired, 401)
+		return nil
+	}
+	var stored *receipts.Stored
+	if err == nil {
+		stored, err = s.integrations.receipts.Commit(r.Context(), id, prepared)
+	}
+	if r.Context().Err() != nil {
+		return nil
+	}
+	switch {
+	case errors.Is(err, receipts.ErrNotAnImage):
+		fail(w, apierr.NotAnImage, http.StatusBadRequest)
+		return nil
+	case errors.Is(err, receipts.ErrWrite):
+		s.logger.Printf("[tabup] %s %s: %v", r.Method, r.URL.Path, err)
+		fail(w, apierr.NotAnImage, http.StatusBadRequest)
+		return nil
+	case err != nil:
+		s.internalError(w, r, err)
+		return nil
+	}
+
+	return stored
 }
 
 // GET /api/trips/{id}/receipt?file=: a stored photo, behind the same access

@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-30 — 0.16.1 · Receipt uploads
+
+- Reduce peak memory when several people add large photos. TabUp now queues work by image size, so a burst of large uploads may take longer.
+- Keep the original photo in the open editor for retries and check group access again before saving the processed receipt.
+- Keep the database, past receipts, balances and payments compatible with 0.16.0.
+
+## 2026-12-30 — 0.16.0 · Account sessions
+
+- Check the individual Account session before accessing a private group or submitting an expense when the local channel is enabled. Sign in once to replace an older session.
+- A temporary check failure can be retried. Existing group permissions, balances and shared expense history are preserved.
+
+## 2026-12-28 — 0.15.2: dependency updates from Renovate
+
+Dependency updates that Renovate merged after CI passed. No change to
+TabUp's own code, database schema, API, sessions or runtime
+configuration. `release/deploy.json` is `auto`.
+
+- Update Node.js to 5f34ae8 (#83)
+- Update menores y parches (#85)
+- Update module golang.org/x/crypto to v0.62.0 (#86)
+- Lock file maintenance (#87)
+
 ## 2026-12-27 — 0.15.1 · Application menu
 
 - Use the common application menu and keyboard navigation without interrupting group selection, payments or offline work.

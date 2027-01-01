@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Ulzuhan/tabup/internal/sessioncheck"
 )
 
 // HashToken is what the database stores instead of a token: the sha256 hex of
@@ -43,7 +45,35 @@ func NewToken() string {
 // cross-site POSTs. There is no sliding renewal: a session that renews itself
 // never expires.
 func (s *Service) CreateSession(ctx context.Context, w http.ResponseWriter, userID string) error {
+	if s.opts.SessionCheck != nil {
+		return sessioncheck.ErrUnavailable
+	}
+	return s.createSession(ctx, w, userID, "")
+}
+
+// AuthorizeOIDC runs before linking the account. A partial outage must not
+// link a new user or allow a callback to mint an unbound local session.
+func (s *Service) AuthorizeOIDC(ctx context.Context, sub, sid string) (bool, error) {
+	return s.opts.SessionCheck.NewSession(ctx, sub, sid)
+}
+
+func (s *Service) CreateOIDCSession(ctx context.Context, w http.ResponseWriter, userID, sid string) error {
+	if s.opts.SessionCheck == nil {
+		return s.CreateSession(ctx, w, userID)
+	}
+	if sid == "" {
+		return sessioncheck.ErrUnavailable
+	}
+	return s.createSession(ctx, w, userID, sid)
+}
+
+func (s *Service) createSession(ctx context.Context, w http.ResponseWriter, userID, sid string) error {
 	token := NewToken()
+	// The whole value is covered by the pre-existing hash in SQLite.
+	// No new columns, and no access or refresh token on disk or in cookies.
+	if sid != "" {
+		token = "v1." + sid + "." + token
+	}
 	now := s.nowMS()
 	ttlMS := s.opts.SessionTTL.Milliseconds()
 	expiresAt := now + ttlMS
@@ -105,6 +135,35 @@ func CookieValue(r *http.Request, name string) string {
 
 var cookieSplit = regexp.MustCompile(`; *`)
 
+type preparedKey struct{}
+
+type preparedSession struct {
+	hash, uid, sub string
+	err            error
+}
+
+// BeforeTripLock resolves the provider outside the shared trips mutex.
+// Only the same request can reuse this verdict. While holding the lock,
+// CurrentUser reads the local session and the user again, so concurrent
+// local logout or a change of identity still takes effect. Call AFTER
+// receiving the body, including the second check on receipt upload.
+func (s *Service) BeforeTripLock(r *http.Request) *http.Request {
+	if s.opts.SessionCheck == nil {
+		return r
+	}
+	token := SessionToken(r)
+	if token == "" {
+		return r
+	}
+	u, err := s.CurrentUser(r)
+	result := preparedSession{hash: HashToken(token), err: err}
+	if u != nil && u.OIDCSub != nil && err == nil {
+		result.uid = u.ID
+		result.sub = *u.OIDCSub
+	}
+	return r.WithContext(context.WithValue(r.Context(), preparedKey{}, result))
+}
+
 // CurrentUser is getCurrentUser(): the signed-in account, or nil. An expired
 // session is deleted as it is met.
 func (s *Service) CurrentUser(r *http.Request) (*User, error) {
@@ -114,6 +173,10 @@ func (s *Service) CurrentUser(r *http.Request) (*User, error) {
 	}
 	ctx := r.Context()
 	hash := HashToken(token)
+	verdict, prepared := ctx.Value(preparedKey{}).(preparedSession)
+	if prepared && (verdict.err != nil || verdict.uid == "" || verdict.hash != hash) {
+		return nil, verdict.err
+	}
 	var userID string
 	var expiresAt int64
 	err := s.db.QueryRowContext(ctx, "SELECT user_id, expires_at FROM sessions WHERE token_hash = ?", hash).
@@ -130,7 +193,32 @@ func (s *Service) CurrentUser(r *http.Request) (*User, error) {
 		}
 		return nil, nil
 	}
-	return s.UserByID(ctx, userID)
+	u, err := s.UserByID(ctx, userID)
+	if err != nil || u == nil || s.opts.SessionCheck == nil {
+		return u, err
+	}
+	if u.OIDCSub == nil {
+		return nil, nil
+	}
+	if prepared {
+		if verdict.uid != u.ID || verdict.sub != *u.OIDCSub {
+			return nil, nil
+		}
+		return u, nil
+	}
+	sid := ""
+	if strings.Contains(token, ".") {
+		parts := strings.SplitN(token, ".", 4)
+		if len(parts) != 3 || parts[0] != "v1" || parts[1] == "" || parts[2] == "" {
+			return nil, nil
+		}
+		sid = parts[1]
+	}
+	ok, err := s.opts.SessionCheck.Check(ctx, *u.OIDCSub, sid)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return u, nil
 }
 
 // DestroySession is destroySession(): the row goes, and the cookie with it.
